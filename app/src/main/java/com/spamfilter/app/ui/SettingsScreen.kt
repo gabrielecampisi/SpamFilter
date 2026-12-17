@@ -258,7 +258,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Protezione attiva",
                         protectionEnabled,
-                        "Se disattivata, SpamFilter non blocca nessuna chiamata"
+                        "Se disattivata, SpamFilter non blocca nessuna chiamata",
+                        info = "Attiva o disattiva tutta la protezione. Se disattivata, nessuna chiamata viene bloccata."
                     ) {
                         protectionEnabled = it
                         prefs.protectionEnabled = it
@@ -284,6 +285,14 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                                             prefs.blockPrivate = false
                                             prefs.silenceBlocked = false
                                             prefs.callbackProtection = true
+                                            protectionEnabled = true
+                                            ignoreContacts = true
+                                            blockNonContacts = false
+                                            blockForeign = false
+                                            blockUnverified = false
+                                            blockPrivate = false
+                                            silenceBlocked = false
+                                            callbackProtection = true
                                         }
                                         "strict" -> {
                                             prefs.protectionEnabled = true
@@ -292,16 +301,26 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                                             prefs.blockForeign = true
                                             prefs.blockUnverified = true
                                             prefs.blockPrivate = true
-                                            prefs.silenceBlocked = true
                                             prefs.callbackProtection = true
+                                            protectionEnabled = true
+                                            ignoreContacts = true
+                                            blockNonContacts = false
+                                            blockForeign = true
+                                            blockUnverified = true
+                                            blockPrivate = true
+                                            callbackProtection = true
                                         }
                                         "contacts" -> {
                                             prefs.protectionEnabled = true
                                             prefs.blockNonContacts = true
                                             prefs.callbackProtection = true
+                                            protectionEnabled = true
+                                            blockNonContacts = true
+                                            callbackProtection = true
                                         }
                                         "off" -> {
                                             prefs.protectionEnabled = false
+                                            protectionEnabled = false
                                         }
                                     }
                                     protectionEnabled = prefs.protectionEnabled
@@ -315,7 +334,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Protezione callback",
                         callbackProtection,
-                        "Non blocca chi ti ha chiamato di recente o che hai chiamato tu"
+                        "Non blocca chi ti ha chiamato di recente o che hai chiamato tu",
+                        info = "Evita di bloccare numeri con cui hai avuto contatti recenti."
                     ) {
                         callbackProtection = it
                         prefs.callbackProtection = it
@@ -356,7 +376,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Ore di quiete",
                         quietHoursEnabled,
-                        "Blocca gli sconosciuti nella fascia oraria impostata"
+                        "Blocca gli sconosciuti nella fascia oraria impostata",
+                        info = "Blocca le chiamate da sconosciuti solo negli orari indicati."
                     ) {
                         quietHoursEnabled = it
                         prefs.quietHoursEnabled = it
@@ -409,7 +430,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Parametri avanzati (jolly *)",
                         wildcards,
-                        "Consente * nelle regole, es. +39333*"
+                        "Consente * nelle regole, es. +39333*",
+                        info = "Permette di usare il carattere * come jolly nelle regole."
                     ) {
                         wildcards = it
                         prefs.wildcards = it
@@ -417,7 +439,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Ignora contatti",
                         ignoreContacts,
-                        "Non bloccare mai i numeri presenti in rubrica"
+                        "Non bloccare mai i numeri presenti in rubrica",
+                        info = "I contatti in rubrica non vengono mai bloccati."
                     ) { checked ->
                         onContactToggle("ignore", checked) {
                             prefs.ignoreContacts = false
@@ -427,7 +450,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Mostra nome contatti",
                         showName,
-                        "Recupera il nome dalla rubrica durante la chiamata"
+                        "Recupera il nome dalla rubrica durante la chiamata",
+                        info = "Mostra il nome del contatto quando il numero è in rubrica."
                     ) { checked ->
                         onContactToggle("showname", checked) {
                             prefs.showContactName = false
@@ -437,7 +461,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Blocca tutto tranne i contatti",
                         blockNonContacts,
-                        "Rifiuta ogni numero non presente in rubrica"
+                        "Rifiuta ogni numero non presente in rubrica",
+                        info = "Blocca tutte le chiamate da numeri non salvati in rubrica."
                     ) { checked ->
                         onContactToggle("blocknon", checked) {
                             prefs.blockNonContacts = false
@@ -447,7 +472,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Blocca numeri non verificati (STIR/SHAKEN)",
                         blockUnverified,
-                        "Richiede Android 11+ e supporto dell'operatore. Non blocca i contatti in rubrica"
+                        "Richiede Android 11+ e supporto dell'operatore. Non blocca i contatti in rubrica",
+                        info = "Blocca i numeri con verifica chiamante fallita (STIR/SHAKEN)."
                     ) {
                         blockUnverified = it
                         prefs.blockUnverified = it
@@ -455,7 +481,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Blocca chiamate dall'estero",
                         blockForeign,
-                        "Rifiuta i numeri con prefisso internazionale non italiano. Non blocca i contatti in rubrica"
+                        "Rifiuta i numeri con prefisso internazionale non italiano. Non blocca i contatti in rubrica",
+                        info = "Blocca le chiamate con prefisso non italiano."
                     ) {
                         blockForeign = it
                         prefs.blockForeign = it
@@ -463,7 +490,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Blocca numeri privati",
                         blockPrivate,
-                        "Rifiuta le chiamate senza numero chiamante (anonime)"
+                        "Rifiuta le chiamate senza numero chiamante (anonime)",
+                        info = "Blocca le chiamate da numero privato."
                     ) {
                         blockPrivate = it
                         prefs.blockPrivate = it
@@ -473,7 +501,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         "Blocca SMS spam",
                         smsScreening,
                         "Controlla il mittente degli SMS in arrivo e blocca quelli nel database spam. " +
-                            "L'SMS può restare nell'app Messaggi del telefono, ma viene segnalato"
+                            "L'SMS può restare nell'app Messaggi del telefono, ma viene segnalato",
+                        info = "Blocca gli SMS provenienti da numeri spam noti."
                     ) { checked ->
                         if (!checked) {
                             prefs.smsScreening = false
@@ -488,7 +517,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Silenzia invece di rifiutare",
                         silenceBlocked,
-                        "Le chiamate bloccate non squillano né vibrano, ma non vengono rifiutate"
+                        "Le chiamate bloccate non squillano né vibrano, ma non vengono rifiutate",
+                        info = "Silenzia le chiamate bloccate invece di rifiutarle."
                     ) {
                         silenceBlocked = it
                         prefs.silenceBlocked = it
@@ -496,7 +526,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Notifica i blocchi",
                         notify,
-                        "Mostra una notifica per ogni chiamata bloccata"
+                        "Mostra una notifica per ogni chiamata bloccata",
+                        info = "Mostra una notifica quando una chiamata viene bloccata."
                     ) { checked ->
                         notify = checked
                         prefs.notifyBlocked = checked
@@ -518,7 +549,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Controllo online attivo",
                         online,
-                        "Per i numeri non in locale: Quietto, PhoneBlock, Tellows e altri"
+                        "Per i numeri non in locale: Quietto, PhoneBlock, Tellows e altri",
+                        info = "Controlla i numeri sconosciuti anche nei servizi online."
                     ) {
                         online = it
                         prefs.onlineLookup = it

@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -36,6 +39,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -102,8 +107,10 @@ fun SettingSwitch(
     title: String,
     checked: Boolean,
     subtitle: String? = null,
+    info: String? = null,
     onChange: (Boolean) -> Unit
 ) {
+    var showInfo by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
@@ -123,7 +130,20 @@ fun SettingSwitch(
                 )
             }
         }
+        if (info != null) {
+            IconButton(onClick = { showInfo = true }, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Filled.Info, contentDescription = "Informazioni", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            }
+        }
         Switch(checked = checked, onCheckedChange = null)
+    }
+    if (showInfo && info != null) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text(title) },
+            text = { Text(info, fontSize = 14.sp) },
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Chiudi") } }
+        )
     }
 }
 
