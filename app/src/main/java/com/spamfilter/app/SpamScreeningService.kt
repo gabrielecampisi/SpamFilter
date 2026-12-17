@@ -40,13 +40,26 @@ class SpamScreeningService : CallScreeningService() {
             val prefs = Prefs(this)
             val number = callDetails.handle?.schemeSpecificPart ?: ""
             val paused = prefs.pauseUntil > System.currentTimeMillis()
-            if (number.isBlank() || paused) {
+            if (paused) {
                 respondToCall(callDetails, allowResponse)
                 return
             }
 
+            if (number.isBlank()) {
+                if (!prefs.blockPrivate) {
+                    respondToCall(callDetails, allowResponse)
+                    return
+                }
+                val reason = "Numero privato"
+                Db.get(this).insertCall("", "", "blocked", reason, System.currentTimeMillis())
+                if (prefs.notifyBlocked) notifyBlocked("", reason, "")
+                respondToCall(callDetails, blockedResponse(prefs))
+                return
+            }
+
             val db = Db.get(this)
-            val needContact = prefs.ignoreContacts || prefs.blockNonContacts || prefs.showContactName
+            val needContact = prefs.ignoreContacts || prefs.blockNonContacts ||
+                prefs.blockForeign || prefs.blockUnverified || prefs.showContactName
             val contactName = if (needContact) ContactUtils.name(this, number) else null
             val isContact = contactName != null
 
@@ -69,12 +82,13 @@ class SpamScreeningService : CallScreeningService() {
                         if (online != null) reason = online
                     }
                 }
-                if (reason == null && prefs.blockUnverified && Build.VERSION.SDK_INT >= 30 &&
+                // Le regole euristiche non bloccano mai i numeri presenti in rubrica.
+                if (reason == null && prefs.blockUnverified && !isContact && Build.VERSION.SDK_INT >= 30 &&
                     callDetails.callerNumberVerificationStatus == VERIFICATION_STATUS_FAILED
                 ) {
                     reason = "Numero non verificato"
                 }
-                if (reason == null && prefs.blockForeign && Rules.isForeign(number)) {
+                if (reason == null && prefs.blockForeign && !isContact && Rules.isForeign(number)) {
                     reason = "Chiamata dall'estero"
                 }
                 if (reason == null && prefs.blockNonContacts && !isContact) {
@@ -84,13 +98,7 @@ class SpamScreeningService : CallScreeningService() {
 
             val blocked = reason != null
             if (blocked) {
-                allowResponse = CallResponse.Builder()
-                    .setDisallowCall(true)
-                    .setRejectCall(true)
-                    .setSilenceCall(false)
-                    .setSkipCallLog(false)
-                    .setSkipNotification(false)
-                    .build()
+                allowResponse = blockedResponse(prefs)
             }
 
             val outcome = if (blocked) "blocked" else "answered"
@@ -103,33 +111,60 @@ class SpamScreeningService : CallScreeningService() {
                 System.currentTimeMillis()
             )
 
-            if (blocked && prefs.notifyBlocked) notifyBlocked(number, reason!!)
+            if (blocked && prefs.notifyBlocked) notifyBlocked(number, reason!!, contactName.orEmpty())
             respondToCall(callDetails, allowResponse)
         } catch (_: Throwable) {
             respondToCall(callDetails, allowResponse)
         }
     }
 
-    private fun notifyBlocked(number: String, reason: String) {
+    /** Rifiuto classico oppure modalità silenziosa (squilla senza suono né vibrazione). */
+    private fun blockedResponse(prefs: Prefs): CallResponse =
+        if (prefs.silenceBlocked) {
+            CallResponse.Builder()
+                .setDisallowCall(false)
+                .setRejectCall(false)
+                .setSilenceCall(true)
+                .setSkipCallLog(false)
+                .setSkipNotification(false)
+                .build()
+        } else {
+            CallResponse.Builder()
+                .setDisallowCall(true)
+                .setRejectCall(true)
+                .setSilenceCall(false)
+                .setSkipCallLog(false)
+                .setSkipNotification(false)
+                .build()
+        }
+
+    private fun notifyBlocked(number: String, reason: String, contactName: String) {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) return
+        val displayNumber = number.ifBlank { "Numero privato" }
+        val title = if (contactName.isNotBlank()) {
+            "Chiamata bloccata: $contactName"
+        } else {
+            "Chiamata bloccata: $displayNumber"
+        }
+        val details = if (contactName.isNotBlank()) "$displayNumber · $reason" else reason
         val intent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(
-            this, number.hashCode(), intent,
+            this, displayNumber.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(this, App.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_shield)
             .setColor(0xFF0E9F6E.toInt())
-            .setContentTitle("Chiamata bloccata: $number")
-            .setContentText(reason)
+            .setContentTitle(title)
+            .setContentText(details)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
-        getSystemService(NotificationManager::class.java).notify(number.hashCode(), n)
+        getSystemService(NotificationManager::class.java).notify(displayNumber.hashCode(), n)
     }
 }

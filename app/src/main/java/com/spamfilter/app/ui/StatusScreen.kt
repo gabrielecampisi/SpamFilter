@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +32,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -73,7 +76,16 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
     var daily by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var topNumbers by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var reasons by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var showPauseOptions by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    fun pauseFor(hours: Int) {
+        val newUntil = System.currentTimeMillis() + hours * 3600_000L
+        prefs.pauseUntil = newUntil
+        pauseUntil = newUntil
+        showPauseOptions = false
+        onChanged()
+    }
 
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -123,10 +135,17 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = BrandNavy,
-                modifier = Modifier.fillMaxWidth()
+            val activeServices = prefs.serviceOrder.count { prefs.isServiceEnabled(it) }
+            val onlineActive = prefs.onlineLookup && activeServices > 0
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF12263C), BrandNavy, Color(0xFF1C4750))
+                        )
+                    )
             ) {
                 Column(Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -160,6 +179,26 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
                                 lineHeight = 16.sp
                             )
                         }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (onlineActive) BrandGreenLight else Color(0xFF94A3B8))
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            when {
+                                !prefs.onlineLookup -> "Controllo online disattivato"
+                                activeServices == 0 -> "Controllo online: nessun servizio attivo"
+                                else -> "Controllo online: $activeServices servizi attivi"
+                            },
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                     if (paused) {
                         Spacer(Modifier.height(8.dp))
@@ -195,10 +234,13 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
                     } else {
                         Button(
                             onClick = {
-                                val newUntil = if (paused) 0L else System.currentTimeMillis() + 3600_000L
-                                prefs.pauseUntil = newUntil
-                                pauseUntil = newUntil
-                                onChanged()
+                                if (paused) {
+                                    prefs.pauseUntil = 0L
+                                    pauseUntil = 0L
+                                    onChanged()
+                                } else {
+                                    showPauseOptions = true
+                                }
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (paused) statusColor else Color.White.copy(alpha = 0.14f),
@@ -207,7 +249,7 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                if (paused) "Riattiva protezione" else "Pausa 1 ora",
+                                if (paused) "Riattiva protezione" else "Metti in pausa",
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -458,5 +500,40 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
         }
 
         item { Spacer(Modifier.height(4.dp)) }
+    }
+
+    if (showPauseOptions) {
+        AlertDialog(
+            onDismissRequest = { showPauseOptions = false },
+            title = { Text("Mettere in pausa la protezione?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Durante la pausa le chiamate non vengono filtrate. Scegli la durata:",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = { pauseFor(1) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("1 ora") }
+                    TextButton(
+                        onClick = { pauseFor(4) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("4 ore") }
+                    TextButton(
+                        onClick = { pauseFor(8) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("8 ore") }
+                    TextButton(
+                        onClick = { pauseFor(24) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("24 ore") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPauseOptions = false }) { Text("Annulla") }
+            }
+        )
     }
 }

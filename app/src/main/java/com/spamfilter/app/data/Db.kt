@@ -191,16 +191,35 @@ class Db private constructor(context: Context) :
         db.beginTransaction()
         try {
             db.delete("spam", null, null)
-            val st = db.compileStatement("INSERT OR REPLACE INTO spam(key, label) VALUES(?, ?)")
-            for ((k, v) in entries) {
-                st.bindString(1, k)
-                st.bindString(2, v)
-                st.executeInsert()
-            }
+            insertSpamRows(db, entries)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    /** Aggiunge o aggiorna numeri nel database spam senza rimuovere quelli esistenti. */
+    fun mergeSpam(entries: Map<String, String>) {
+        if (entries.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            insertSpamRows(db, entries)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun insertSpamRows(db: SQLiteDatabase, entries: Map<String, String>) {
+        val st = db.compileStatement("INSERT OR REPLACE INTO spam(key, label) VALUES(?, ?)")
+        for ((k, v) in entries) {
+            st.clearBindings()
+            st.bindString(1, k)
+            st.bindString(2, v)
+            st.executeInsert()
+        }
+        st.close()
     }
 
     fun readSpam(add: (String, String) -> Unit) {

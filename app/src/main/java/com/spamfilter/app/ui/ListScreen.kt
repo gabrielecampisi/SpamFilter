@@ -2,6 +2,8 @@ package com.spamfilter.app.ui
 
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -71,6 +73,26 @@ fun ListScreen(list: String, refresh: Int, onChanged: () -> Unit) {
     var importText by remember { mutableStateOf("") }
     var importing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    val ruleFileLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ctx.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (text.isNullOrBlank()) {
+                    Toast.makeText(ctx, "Impossibile leggere il file selezionato", Toast.LENGTH_SHORT).show()
+                } else {
+                    importText = text
+                }
+            }
+        }
+    }
 
     suspend fun load(): List<RuleEntry> = withContext(Dispatchers.IO) { Db.get(ctx).getRules(list) }
 
@@ -295,7 +317,7 @@ fun ListScreen(list: String, refresh: Int, onChanged: () -> Unit) {
             text = {
                 Column {
                     Text(
-                        "Incolla una regola per riga nel formato numero,etichetta.",
+                        "Incolla una regola per riga nel formato numero,etichetta oppure carica un file CSV/TXT.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -309,6 +331,12 @@ fun ListScreen(list: String, refresh: Int, onChanged: () -> Unit) {
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        enabled = !importing,
+                        onClick = { ruleFileLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Carica da file CSV/TXT") }
                 }
             },
             confirmButton = {

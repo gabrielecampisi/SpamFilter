@@ -14,22 +14,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -50,8 +57,11 @@ import androidx.compose.ui.unit.sp
 import com.spamfilter.app.SyncScheduler
 import com.spamfilter.app.data.Db
 import com.spamfilter.app.data.OnlineLookup
+import com.spamfilter.app.data.OnlineService
 import com.spamfilter.app.data.Prefs
 import com.spamfilter.app.data.ServiceTestResult
+import com.spamfilter.app.data.SpamImport
+import com.spamfilter.app.data.SpamRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,14 +84,39 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
     var blockNonContacts by remember { mutableStateOf(prefs.blockNonContacts) }
     var blockUnverified by remember { mutableStateOf(prefs.blockUnverified) }
     var blockForeign by remember { mutableStateOf(prefs.blockForeign) }
+    var blockPrivate by remember { mutableStateOf(prefs.blockPrivate) }
+    var silenceBlocked by remember { mutableStateOf(prefs.silenceBlocked) }
     var hours by remember { mutableStateOf(prefs.syncHours.toString()) }
     var url by remember { mutableStateOf(prefs.dbUrl) }
     var pendingContactSetting by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
+    var importingDb by remember { mutableStateOf(false) }
     var testResults by remember { mutableStateOf<List<ServiceTestResult>?>(null) }
+    var serviceOrder by remember { mutableStateOf(prefs.serviceOrder) }
+    var disabledServices by remember {
+        mutableStateOf(OnlineService.values().filter { !prefs.isServiceEnabled(it) }.toSet())
+    }
     val scope = rememberCoroutineScope()
+
+    fun moveService(index: Int, delta: Int) {
+        val target = index + delta
+        if (target !in serviceOrder.indices) return
+        val list = serviceOrder.toMutableList()
+        val tmp = list[index]
+        list[index] = list[target]
+        list[target] = tmp
+        serviceOrder = list
+        prefs.serviceOrder = list
+        onChanged()
+    }
+
+    fun setServiceEnabled(svc: OnlineService, enabled: Boolean) {
+        prefs.setServiceEnabled(svc, enabled)
+        disabledServices = if (enabled) disabledServices - svc else disabledServices + svc
+        onChanged()
+    }
 
     fun applyContactSetting(key: String) {
         when (key) {
@@ -138,6 +173,42 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                 "Permesso notifiche non concesso: puoi attivarlo dalle impostazioni di sistema",
                 Toast.LENGTH_LONG
             ).show()
+        }
+    }
+
+    val dbImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && !importingDb) {
+            importingDb = true
+            scope.launch {
+                val (msg, changed) = withContext(Dispatchers.IO) {
+                    try {
+                        val text = ctx.contentResolver.openInputStream(uri)
+                            ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                            ?: return@withContext Pair("Impossibile leggere il file selezionato", false)
+                        val entries = SpamImport.parse(text)
+                        if (entries.isEmpty()) {
+                            return@withContext Pair(
+                                "Nessun numero valido trovato nel file. Usa righe numero,etichetta oppure JSON.",
+                                false
+                            )
+                        }
+                        val db = Db.get(ctx)
+                        db.mergeSpam(entries)
+                        SpamRepository.invalidate()
+                        val total = db.spamCount()
+                        prefs.dbCount = total
+                        val msg = "Importati ${formatCount(entries.size)} numeri (totale ${formatCount(total)})"
+                        Pair(msg, true)
+                    } catch (e: Throwable) {
+                        Pair("Errore nell'importazione: ${e.message ?: "sconosciuto"}", false)
+                    }
+                }
+                importingDb = false
+                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                if (changed) onChanged()
+            }
         }
     }
 
@@ -198,7 +269,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Blocca numeri non verificati (STIR/SHAKEN)",
                         blockUnverified,
-                        "Richiede Android 11+ e supporto dell'operatore"
+                        "Richiede Android 11+ e supporto dell'operatore. Non blocca i contatti in rubrica"
                     ) {
                         blockUnverified = it
                         prefs.blockUnverified = it
@@ -206,10 +277,26 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     SettingSwitch(
                         "Blocca chiamate dall'estero",
                         blockForeign,
-                        "Rifiuta i numeri con prefisso internazionale non italiano"
+                        "Rifiuta i numeri con prefisso internazionale non italiano. Non blocca i contatti in rubrica"
                     ) {
                         blockForeign = it
                         prefs.blockForeign = it
+                    }
+                    SettingSwitch(
+                        "Blocca numeri privati",
+                        blockPrivate,
+                        "Rifiuta le chiamate senza numero chiamante (anonime)"
+                    ) {
+                        blockPrivate = it
+                        prefs.blockPrivate = it
+                    }
+                    SettingSwitch(
+                        "Silenzia invece di rifiutare",
+                        silenceBlocked,
+                        "Le chiamate bloccate non squillano né vibrano, ma non vengono rifiutate"
+                    ) {
+                        silenceBlocked = it
+                        prefs.silenceBlocked = it
                     }
                     SettingSwitch(
                         "Notifica i blocchi",
@@ -242,6 +329,68 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         prefs.onlineLookup = it
                     }
                     Spacer(Modifier.height(8.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "Ordine di verifica e servizi attivi",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        "I servizi vengono interrogati dall'alto verso il basso. Usa le frecce per cambiare l'ordine e l'interruttore per abilitarli o disabilitarli.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 14.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    serviceOrder.forEachIndexed { index, svc ->
+                        val enabled = svc !in disabledServices
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${index + 1}. ${svc.title}",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (enabled) MaterialTheme.colorScheme.onSurface
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { moveService(index, -1) },
+                                enabled = index > 0,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.KeyboardArrowUp,
+                                    contentDescription = "Sposta su ${svc.title}",
+                                    tint = if (index > 0) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                                )
+                            }
+                            IconButton(
+                                onClick = { moveService(index, 1) },
+                                enabled = index < serviceOrder.lastIndex,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = "Sposta giù ${svc.title}",
+                                    tint = if (index < serviceOrder.lastIndex)
+                                        MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                                )
+                            }
+                            Switch(
+                                checked = enabled,
+                                onCheckedChange = { setServiceEnabled(svc, it) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(10.dp))
                     SecretField(
                         label = "API key Quietto (facoltativa, 1.000 ricerche/mese)",
                         value = quiettoKey,
@@ -325,6 +474,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                             scope.launch {
                                 val res = withContext(Dispatchers.IO) {
                                     OnlineLookup.testServices(
+                                        prefs = prefs,
                                         quiettoKey = quiettoKey,
                                         phoneblockToken = phoneblockToken,
                                         ipqsKey = ipqsKey,
@@ -439,6 +589,38 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                             ).show()
                             onChanged()
                         }) { Text("Predefinito") }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "Importa database da file",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        "Aggiunge numeri al database locale senza rimuovere quelli esistenti. " +
+                            "Formati: CSV/TXT (una riga numero,etichetta) oppure JSON.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 14.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        enabled = !importingDb,
+                        onClick = { dbImportLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (importingDb) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.width(18.dp).height(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Importazione...")
+                        } else {
+                            Text("Scegli file CSV/TXT/JSON")
+                        }
                     }
                 }
             }

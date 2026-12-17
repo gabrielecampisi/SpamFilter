@@ -39,6 +39,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("block_foreign", false)
         set(v) = sp.edit().putBoolean("block_foreign", v).apply()
 
+    var blockPrivate: Boolean
+        get() = sp.getBoolean("block_private", false)
+        set(v) = sp.edit().putBoolean("block_private", v).apply()
+
+    var silenceBlocked: Boolean
+        get() = sp.getBoolean("silence_blocked", false)
+        set(v) = sp.edit().putBoolean("silence_blocked", v).apply()
+
     var onlineLookup: Boolean
         get() = sp.getBoolean("online_lookup", true)
         set(v) = sp.edit().putBoolean("online_lookup", v).apply()
@@ -94,6 +102,26 @@ class Prefs(context: Context) {
     var dbCount: Int
         get() = sp.getInt("db_count", 0)
         set(v) = sp.edit().putInt("db_count", v).apply()
+
+    var serviceOrder: List<OnlineService>
+        get() {
+            val raw = sp.getString("service_order", "") ?: ""
+            val saved = raw.split(',')
+                .mapNotNull { OnlineService.fromId(it) }
+                .distinct()
+            return saved + OnlineService.defaultOrder.filter { it !in saved }
+        }
+        set(v) = sp.edit().putString(
+            "service_order",
+            v.distinct().joinToString(",") { it.id }
+        ).apply()
+
+    fun isServiceEnabled(service: OnlineService): Boolean =
+        sp.getBoolean("service_enabled_${service.id}", true)
+
+    fun setServiceEnabled(service: OnlineService, enabled: Boolean) {
+        sp.edit().putBoolean("service_enabled_${service.id}", enabled).apply()
+    }
 
     companion object {
         /** URL facoltativo di un feed aggiuntivo (testo o JSON). Vuoto = nessuno. */

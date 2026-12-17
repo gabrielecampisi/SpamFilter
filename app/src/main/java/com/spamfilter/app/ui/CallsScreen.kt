@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,8 +26,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -35,6 +39,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +82,7 @@ private data class VerifyState(
     val onlineEnabled: Boolean = true
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
     val ctx = LocalContext.current
@@ -94,6 +101,8 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
     var loaded by remember { mutableStateOf(false) }
     var verify by remember { mutableStateOf<VerifyState?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var showManualInput by remember { mutableStateOf(false) }
+    var manualNumber by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     val callLogLauncher = rememberLauncherForActivityResult(
@@ -200,9 +209,18 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
     ) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatCard("Chiamate", stats.total, MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
-                StatCard("Rifiutate", stats.blocked, MaterialTheme.colorScheme.error, Modifier.weight(1f))
-                StatCard("Consentite", stats.allowed, MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+                StatCard(
+                    "Chiamate", stats.total, MaterialTheme.colorScheme.secondary, Modifier.weight(1f),
+                    icon = Icons.Filled.Call
+                )
+                StatCard(
+                    "Rifiutate", stats.blocked, MaterialTheme.colorScheme.error, Modifier.weight(1f),
+                    icon = Icons.Filled.Clear
+                )
+                StatCard(
+                    "Consentite", stats.allowed, MaterialTheme.colorScheme.primary, Modifier.weight(1f),
+                    icon = Icons.Filled.CheckCircle
+                )
             }
         }
         item {
@@ -220,7 +238,7 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Cerca numero, nome o motivo") },
+                placeholder = { Text("Cerca numero o nome") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -235,9 +253,10 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
             )
         }
         item {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
                     selected = outcomeFilter == "all",
@@ -254,18 +273,24 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
                     onClick = { outcomeFilter = "allowed" },
                     label = { Text("Consentite") }
                 )
-            }
-        }
-        item {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 FilterChip(
                     selected = unknownOnly,
                     onClick = { unknownOnly = !unknownOnly },
                     label = { Text("Solo sconosciuti") }
                 )
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = {
+                    manualNumber = ""
+                    showManualInput = true
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Verifica un numero")
             }
         }
         if (!hasCallLog) {
@@ -329,6 +354,48 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
             }
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+
+    if (showManualInput) {
+        AlertDialog(
+            onDismissRequest = { showManualInput = false },
+            title = { Text("Verifica un numero") },
+            text = {
+                Column {
+                    Text(
+                        "Controlla un numero nel database locale e, se attivo, nei servizi online.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = manualNumber,
+                        onValueChange = { value ->
+                            manualNumber = value.filter { it.isDigit() || it == '+' || it == ' ' || it == '-' }.take(24)
+                        },
+                        label = { Text("Numero di telefono") },
+                        placeholder = { Text("es. +393331234567") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = Rules.digits(manualNumber).length >= 6,
+                    onClick = {
+                        val n = manualNumber.trim()
+                        showManualInput = false
+                        startVerify(n)
+                    }
+                ) { Text("Verifica") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showManualInput = false }) { Text("Annulla") }
+            }
+        )
     }
 
     val v = verify
