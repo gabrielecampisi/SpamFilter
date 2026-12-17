@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+build/
+*/build/
+local.properties
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Freebuff
+.freebuff/
+
+# Kotlin
+.kotlin/
+
+# Keystore / secrets
+*.jks
+*.keystore
+key.properties
+
+# Output
+*.apk
+*.aab
