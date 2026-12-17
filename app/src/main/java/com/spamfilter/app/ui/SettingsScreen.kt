@@ -99,6 +99,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
     var autoCleanupDays by remember { mutableStateOf(prefs.autoCleanupDays.toString()) }
     var showProtectionTest by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf(0) }
+    var showProfileInfo by remember { mutableStateOf(false) }
     var blockPrivate by remember { mutableStateOf(prefs.blockPrivate) }
     var silenceBlocked by remember { mutableStateOf(prefs.silenceBlocked) }
     var hours by remember { mutableStateOf(prefs.syncHours.toString()) }
@@ -281,7 +282,12 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         onChanged()
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Profilo di protezione", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Profilo di protezione", fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { showProfileInfo = true }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Filled.Info, contentDescription = "Informazioni", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("recommended" to "Consigliato", "strict" to "Strict", "contacts" to "Solo contatti", "off" to "Disattivato").forEach { (id, label) ->
@@ -1010,6 +1016,22 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                 }
             },
             confirmButton = { TextButton(onClick = { showProtectionTest = false }) { Text("Chiudi") } }
+        )
+    }
+
+    if (showProfileInfo) {
+        AlertDialog(
+            onDismissRequest = { showProfileInfo = false },
+            title = { Text("Profili di protezione") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Consigliato: blocca solo spam noto, liste nere e regole. Non blocca contatti.", fontSize = 13.sp)
+                    Text("Strict: come Consigliato, ma blocca anche estero, numeri non verificati e numeri privati.", fontSize = 13.sp)
+                    Text("Solo contatti: blocca tutti i numeri non presenti in rubrica.", fontSize = 13.sp)
+                    Text("Disattivato: nessuna chiamata viene bloccata.", fontSize = 13.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showProfileInfo = false }) { Text("Chiudi") } }
         )
     }
 
