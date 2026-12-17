@@ -85,6 +85,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
     var blockNonContacts by remember { mutableStateOf(prefs.blockNonContacts) }
     var blockUnverified by remember { mutableStateOf(prefs.blockUnverified) }
     var blockForeign by remember { mutableStateOf(prefs.blockForeign) }
+    var smsScreening by remember { mutableStateOf(prefs.smsScreening) }
     var blockPrivate by remember { mutableStateOf(prefs.blockPrivate) }
     var silenceBlocked by remember { mutableStateOf(prefs.silenceBlocked) }
     var hours by remember { mutableStateOf(prefs.syncHours.toString()) }
@@ -173,6 +174,21 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                 ctx,
                 "Permesso notifiche non concesso: puoi attivarlo dalle impostazioni di sistema",
                 Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val smsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            prefs.smsScreening = true
+            smsScreening = true
+        } else {
+            Toast.makeText(
+                ctx,
+                "Permesso SMS necessario per questa funzione",
+                Toast.LENGTH_SHORT
             ).show()
         }
     }
@@ -290,6 +306,23 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         blockPrivate = it
                         prefs.blockPrivate = it
+                    }
+
+                    SettingSwitch(
+                        "Blocca SMS spam",
+                        smsScreening,
+                        "Controlla il mittente degli SMS in arrivo e blocca quelli nel database spam. " +
+                            "L'SMS può restare nell'app Messaggi del telefono, ma viene segnalato"
+                    ) { checked ->
+                        if (!checked) {
+                            prefs.smsScreening = false
+                            smsScreening = false
+                        } else if (hasPermission(ctx, Manifest.permission.RECEIVE_SMS)) {
+                            prefs.smsScreening = true
+                            smsScreening = true
+                        } else {
+                            smsLauncher.launch(Manifest.permission.RECEIVE_SMS)
+                        }
                     }
                     SettingSwitch(
                         "Silenzia invece di rifiutare",

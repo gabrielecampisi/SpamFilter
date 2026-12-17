@@ -39,6 +39,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("block_foreign", false)
         set(v) = sp.edit().putBoolean("block_foreign", v).apply()
 
+    var smsScreening: Boolean
+        get() = sp.getBoolean("sms_screening", true)
+        set(v) = sp.edit().putBoolean("sms_screening", v).apply()
+
     var blockPrivate: Boolean
         get() = sp.getBoolean("block_private", false)
         set(v) = sp.edit().putBoolean("block_private", v).apply()
