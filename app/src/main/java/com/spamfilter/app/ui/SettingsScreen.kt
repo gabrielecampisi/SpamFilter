@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,7 +99,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
     var quietEndText by remember { mutableStateOf("%02d:%02d".format(prefs.quietEnd / 60, prefs.quietEnd % 60)) }
     var autoCleanupDays by remember { mutableStateOf(prefs.autoCleanupDays.toString()) }
     var showProtectionTest by remember { mutableStateOf(false) }
-    var selectedSection by remember { mutableStateOf(0) }
+    var selectedSection by remember { mutableStateOf(-1) }
     var showProfileInfo by remember { mutableStateOf(false) }
     var blockPrivate by remember { mutableStateOf(prefs.blockPrivate) }
     var silenceBlocked by remember { mutableStateOf(prefs.silenceBlocked) }
@@ -254,15 +255,39 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(selected = selectedSection == 0, onClick = { selectedSection = 0 }, label = { Text("Protezione") })
-                FilterChip(selected = selectedSection == 1, onClick = { selectedSection = 1 }, label = { Text("Online") })
-                FilterChip(selected = selectedSection == 2, onClick = { selectedSection = 2 }, label = { Text("Database") })
-                FilterChip(selected = selectedSection == 3, onClick = { selectedSection = 3 }, label = { Text("Dati") })
+        if (selectedSection != -1) {
+            item {
+                OutlinedButton(onClick = { selectedSection = -1 }, modifier = Modifier.fillMaxWidth()) {
+                    Text("← Tutte le impostazioni")
+                }
+            }
+        }
+        if (selectedSection == -1) {
+            item {
+                AppCard {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Scegli una sezione", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        listOf(
+                            0 to ("Protezione" to "Profilo, callback, quiete, contatti"),
+                            1 to ("Online" to "Servizi, chiavi, ordine"),
+                            2 to ("Database" to "Aggiornamento, URL, importazione"),
+                            3 to ("Dati" to "Pulizia, test, versione")
+                        ).forEach { (idx, pair) ->
+                            val (title, sub) = pair
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                onClick = { selectedSection = idx }
+                            ) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                    Text(sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         item {
