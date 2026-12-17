@@ -133,11 +133,18 @@ object OnlineLookup {
         return null
     }
 
-    /** Salva il verdetto in cache e restituisce l'etichetta solo se è spam. */
+    /** Salva il verdetto in cache e restituisce l'etichetta solo se è spam.
+     *  Se un servizio segnala spam, salva anche il numero nel database locale,
+     *  così le chiamate successive non richiedono più il controllo online. */
     private fun saveVerdict(db: Db, key: String, res: Verdict?, fallbackLabel: String): String? {
         if (res == null) return null
         db.putCached(key, res.spam, res.label)
         memCache[key] = Pair(res.spam, res.label)
+        if (res.spam) {
+            val label = res.label ?: fallbackLabel
+            db.mergeSpam(mapOf(key to label))
+            SpamRepository.invalidate()
+        }
         return if (res.spam) res.label ?: fallbackLabel else null
     }
 
