@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -147,6 +148,11 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
         calls = res.second
         unknownNumbers = res.third
         loaded = true
+    }
+
+    val spamSources = remember(calls, localRefresh) {
+        val db = Db.get(ctx)
+        calls.associate { it.number to Rules.lookupSpam(db, it.number) }
     }
 
     val visible = remember(calls, query, outcomeFilter, period, unknownOnly, unknownNumbers) {
@@ -348,6 +354,7 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
             items(visible, key = { it.id }) { call ->
                 CallCard(
                     call = call,
+                    spamSource = spamSources[call.number],
                     onVerify = { startVerify(call.number) },
                     onReportSpam = { reportSpam(call.number) }
                 )
@@ -466,12 +473,14 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
 @Composable
 private fun CallCard(
     call: CallEntry,
+    spamSource: String? = null,
     onVerify: () -> Unit,
     onReportSpam: () -> Unit
 ) {
-    val color = OutcomeColor(call.outcome)
     val hasName = call.name.isNotBlank()
     val numberText = call.number.ifBlank { "Numero privato" }
+    val flagged = call.outcome == "blocked" || !call.reason.isNullOrBlank() || !spamSource.isNullOrBlank()
+    val color = if (flagged) MaterialTheme.colorScheme.error else OutcomeColor(call.outcome)
 
     val rejected = call.outcome == "blocked"
     Surface(
@@ -491,7 +500,14 @@ private fun CallCard(
                         .background(color.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (hasName) {
+                    if (flagged) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            tint = color,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else if (hasName) {
                         Text(
                             call.name.trim().take(1).uppercase(),
                             color = color,
@@ -557,6 +573,19 @@ private fun CallCard(
                 ) {
                     Text(
                         call.reason,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+            } else if (!spamSource.isNullOrBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Text(
+                        "Fonte: $spamSource",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onErrorContainer
