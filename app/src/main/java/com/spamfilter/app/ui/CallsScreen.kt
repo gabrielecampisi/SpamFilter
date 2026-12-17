@@ -162,6 +162,16 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
         calls.associate { it.number to Rules.lookupSpam(db, it.number) }
     }
 
+    val suggestionPrefix = remember(calls) {
+        calls.filter { it.outcome == "blocked" && it.number.length >= 6 }
+            .map { it.number.filter { c -> c.isDigit() }.take(6) }
+            .groupingBy { it }
+            .eachCount()
+            .maxByOrNull { it.value }
+            ?.takeIf { it.value >= 3 }
+            ?.key
+    }
+
     val visible = remember(calls, query, outcomeFilter, period, unknownOnly, unknownNumbers) {
         val since = if (days == 0) 0L else System.currentTimeMillis() - days * 24L * 3600_000L
         val q = query.trim()
@@ -252,6 +262,33 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
                 )
             }
         }
+        if (!suggestionPrefix.isNullOrBlank()) {
+            item {
+                AppCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Suggerimento", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text(
+                                "Molti blocchi dal prefisso $suggestionPrefix*. Vuoi bloccare tutto il prefisso?",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Button(onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) {
+                                    Db.get(ctx).addRule("$suggestionPrefix*", "Suggerito da SpamFilter", "black")
+                                }
+                                Toast.makeText(ctx, "Prefisso aggiunto alla lista nera", Toast.LENGTH_SHORT).show()
+                                localRefresh++
+                                onChanged()
+                            }
+                        }) { Text("Blocca") }
+                    }
+                }
+            }
+        }
+
         item {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
