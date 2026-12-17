@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,6 +87,15 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
     var blockUnverified by remember { mutableStateOf(prefs.blockUnverified) }
     var blockForeign by remember { mutableStateOf(prefs.blockForeign) }
     var smsScreening by remember { mutableStateOf(prefs.smsScreening) }
+    var protectionEnabled by remember { mutableStateOf(prefs.protectionEnabled) }
+    var callbackProtection by remember { mutableStateOf(prefs.callbackProtection) }
+    var profile by remember { mutableStateOf(prefs.profile) }
+    var expectingUntil by remember { mutableStateOf(prefs.expectingUntil) }
+    var quietHoursEnabled by remember { mutableStateOf(prefs.quietHoursEnabled) }
+    var quietStartText by remember { mutableStateOf("%02d:%02d".format(prefs.quietStart / 60, prefs.quietStart % 60)) }
+    var quietEndText by remember { mutableStateOf("%02d:%02d".format(prefs.quietEnd / 60, prefs.quietEnd % 60)) }
+    var autoCleanupDays by remember { mutableStateOf(prefs.autoCleanupDays.toString()) }
+    var showProtectionTest by remember { mutableStateOf(false) }
     var blockPrivate by remember { mutableStateOf(prefs.blockPrivate) }
     var silenceBlocked by remember { mutableStateOf(prefs.silenceBlocked) }
     var hours by remember { mutableStateOf(prefs.syncHours.toString()) }
@@ -245,6 +255,157 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                 Column {
                     CardTitle("Protezione")
                     Spacer(Modifier.height(4.dp))
+                    SettingSwitch(
+                        "Protezione attiva",
+                        protectionEnabled,
+                        "Se disattivata, SpamFilter non blocca nessuna chiamata"
+                    ) {
+                        protectionEnabled = it
+                        prefs.protectionEnabled = it
+                        onChanged()
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Profilo di protezione", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("recommended" to "Consigliato", "strict" to "Strict", "contacts" to "Solo contatti", "off" to "Disattivato").forEach { (id, label) ->
+                            FilterChip(
+                                selected = profile == id,
+                                onClick = {
+                                    profile = id
+                                    prefs.profile = id
+                                    when (id) {
+                                        "recommended" -> {
+                                            prefs.protectionEnabled = true
+                                            prefs.ignoreContacts = true
+                                            prefs.blockNonContacts = false
+                                            prefs.blockForeign = false
+                                            prefs.blockUnverified = false
+                                            prefs.blockPrivate = false
+                                            prefs.silenceBlocked = false
+                                            prefs.callbackProtection = true
+                                        }
+                                        "strict" -> {
+                                            prefs.protectionEnabled = true
+                                            prefs.ignoreContacts = true
+                                            prefs.blockNonContacts = false
+                                            prefs.blockForeign = true
+                                            prefs.blockUnverified = true
+                                            prefs.blockPrivate = true
+                                            prefs.silenceBlocked = true
+                                            prefs.callbackProtection = true
+                                        }
+                                        "contacts" -> {
+                                            prefs.protectionEnabled = true
+                                            prefs.blockNonContacts = true
+                                            prefs.callbackProtection = true
+                                        }
+                                        "off" -> {
+                                            prefs.protectionEnabled = false
+                                        }
+                                    }
+                                    protectionEnabled = prefs.protectionEnabled
+                                    callbackProtection = prefs.callbackProtection
+                                    onChanged()
+                                },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    SettingSwitch(
+                        "Protezione callback",
+                        callbackProtection,
+                        "Non blocca chi ti ha chiamato di recente o che hai chiamato tu"
+                    ) {
+                        callbackProtection = it
+                        prefs.callbackProtection = it
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Mi aspetto una chiamata", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        if (expectingUntil > System.currentTimeMillis())
+                            "Attiva fino a ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.ITALIAN).format(java.util.Date(expectingUntil))}"
+                        else "Disattivata",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(onClick = {
+                            expectingUntil = System.currentTimeMillis() + 3600_000L
+                            prefs.expectingUntil = expectingUntil
+                        }) { Text("1 ora", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            expectingUntil = System.currentTimeMillis() + 3 * 3600_000L
+                            prefs.expectingUntil = expectingUntil
+                        }) { Text("3 ore", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            val cal = java.util.Calendar.getInstance().apply {
+                                set(java.util.Calendar.HOUR_OF_DAY, 23)
+                                set(java.util.Calendar.MINUTE, 59)
+                            }
+                            expectingUntil = cal.timeInMillis
+                            prefs.expectingUntil = expectingUntil
+                        }) { Text("Fino a mezzanotte", fontSize = 11.sp) }
+                        OutlinedButton(onClick = {
+                            expectingUntil = 0L
+                            prefs.expectingUntil = 0L
+                        }) { Text("Disattiva", fontSize = 11.sp) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    SettingSwitch(
+                        "Ore di quiete",
+                        quietHoursEnabled,
+                        "Blocca gli sconosciuti nella fascia oraria impostata"
+                    ) {
+                        quietHoursEnabled = it
+                        prefs.quietHoursEnabled = it
+                    }
+                    if (quietHoursEnabled) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = quietStartText,
+                                onValueChange = { quietStartText = it },
+                                label = { Text("Inizio (HH:MM)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = quietEndText,
+                                onValueChange = { quietEndText = it },
+                                label = { Text("Fine (HH:MM)") },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(onClick = {
+                                fun parse(t: String): Int? {
+                                    val parts = t.split(":")
+                                    if (parts.size != 2) return null
+                                    val h = parts[0].toIntOrNull() ?: return null
+                                    val m = parts[1].toIntOrNull() ?: return null
+                                    if (h !in 0..23 || m !in 0..59) return null
+                                    return h * 60 + m
+                                }
+                                val s = parse(quietStartText)
+                                val e = parse(quietEndText)
+                                if (s == null || e == null) {
+                                    Toast.makeText(ctx, "Formato orario non valido", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    prefs.quietStart = s
+                                    prefs.quietEnd = e
+                                    Toast.makeText(ctx, "Ore di quiete salvate", Toast.LENGTH_SHORT).show()
+                                }
+                            }) { Text("Salva", fontSize = 11.sp) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { showProtectionTest = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Test di protezione") }
+                    Spacer(Modifier.height(8.dp))
                     SettingSwitch(
                         "Parametri avanzati (jolly *)",
                         wildcards,
@@ -640,6 +801,39 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     HorizontalDivider()
                     Spacer(Modifier.height(14.dp))
                     Text(
+                        "Pulizia automatica cronologia (giorni, 0 = disattivata)",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = autoCleanupDays,
+                            onValueChange = { autoCleanupDays = it.filter { ch -> ch.isDigit() }.take(3) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Button(onClick = {
+                            val d = autoCleanupDays.toIntOrNull() ?: 0
+                            prefs.autoCleanupDays = d
+                            if (d > 0) {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) { Db.get(ctx).deleteCallsOlderThan(d) }
+                                    Toast.makeText(ctx, "Cronologia pulita", Toast.LENGTH_SHORT).show()
+                                    onChanged()
+                                }
+                            } else {
+                                Toast.makeText(ctx, "Pulizia automatica disattivata", Toast.LENGTH_SHORT).show()
+                            }
+                        }) { Text("Applica") }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider()
+                    Spacer(Modifier.height(14.dp))
+                    Text(
                         "Importa database da file",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
@@ -747,6 +941,25 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
             confirmButton = {
                 TextButton(onClick = { testResults = null }) { Text("Chiudi") }
             }
+        )
+    }
+
+    if (showProtectionTest) {
+        AlertDialog(
+            onDismissRequest = { showProtectionTest = false },
+            title = { Text("Test di protezione") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Protezione attiva: ${if (protectionEnabled) "Sì" else "No"}")
+                    Text("Permesso contatti: ${if (hasPermission(ctx, Manifest.permission.READ_CONTACTS)) "OK" else "Mancante"}")
+                    Text("Permesso cronologia: ${if (hasPermission(ctx, Manifest.permission.READ_CALL_LOG)) "OK" else "Mancante"}")
+                    Text("Permesso SMS: ${if (hasPermission(ctx, Manifest.permission.RECEIVE_SMS)) "OK" else "Mancante"}")
+                    Text("Permesso notifiche: ${if (hasPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)) "OK" else "Mancante"}")
+                    Text("Numeri nel database: ${formatCount(Db.get(ctx).spamCount())}")
+                    Text("Profilo: $profile")
+                }
+            },
+            confirmButton = { TextButton(onClick = { showProtectionTest = false }) { Text("Chiudi") } }
         )
     }
 

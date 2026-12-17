@@ -4,13 +4,18 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import com.spamfilter.app.data.Db
 import com.spamfilter.app.data.Prefs
 
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
         createChannel()
-        SyncScheduler.schedule(this, Prefs(this).syncHours)
+        val prefs = Prefs(this)
+        SyncScheduler.schedule(this, prefs.syncHours)
+        if (prefs.autoCleanupDays > 0) {
+            Db.get(this).deleteCallsOlderThan(prefs.autoCleanupDays)
+        }
     }
 
     private fun createChannel() {

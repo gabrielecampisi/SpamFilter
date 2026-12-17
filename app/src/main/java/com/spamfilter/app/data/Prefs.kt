@@ -39,6 +39,38 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("block_foreign", false)
         set(v) = sp.edit().putBoolean("block_foreign", v).apply()
 
+    var protectionEnabled: Boolean
+        get() = sp.getBoolean("protection_enabled", true)
+        set(v) = sp.edit().putBoolean("protection_enabled", v).apply()
+
+    var callbackProtection: Boolean
+        get() = sp.getBoolean("callback_protection", true)
+        set(v) = sp.edit().putBoolean("callback_protection", v).apply()
+
+    var expectingUntil: Long
+        get() = sp.getLong("expecting_until", 0L)
+        set(v) = sp.edit().putLong("expecting_until", v).apply()
+
+    var quietHoursEnabled: Boolean
+        get() = sp.getBoolean("quiet_hours_enabled", false)
+        set(v) = sp.edit().putBoolean("quiet_hours_enabled", v).apply()
+
+    var quietStart: Int
+        get() = sp.getInt("quiet_start", 22 * 60)
+        set(v) = sp.edit().putInt("quiet_start", v).apply()
+
+    var quietEnd: Int
+        get() = sp.getInt("quiet_end", 7 * 60)
+        set(v) = sp.edit().putInt("quiet_end", v).apply()
+
+    var profile: String
+        get() = sp.getString("profile", "recommended") ?: "recommended"
+        set(v) = sp.edit().putString("profile", v).apply()
+
+    var autoCleanupDays: Int
+        get() = sp.getInt("auto_cleanup_days", 0)
+        set(v) = sp.edit().putInt("auto_cleanup_days", v).apply()
+
     var smsScreening: Boolean
         get() = sp.getBoolean("sms_screening", true)
         set(v) = sp.edit().putBoolean("sms_screening", v).apply()

@@ -108,6 +108,13 @@ class Db private constructor(context: Context) :
         return null
     }
 
+    fun hasRecentAnswered(number: String, sinceTs: Long): Boolean {
+        readableDatabase.rawQuery(
+            "SELECT 1 FROM calls WHERE number=? AND outcome='answered' AND ts>=? LIMIT 1",
+            arrayOf(number, sinceTs.toString())
+        ).use { c -> return c.moveToFirst() }
+    }
+
     fun isKnownContact(number: String): Boolean {
         val key = Rules.keyFor(number) ?: return false
         if (key.length < 5) return false
@@ -135,6 +142,12 @@ class Db private constructor(context: Context) :
 
     fun clearCalls() {
         writableDatabase.delete("calls", null, null)
+    }
+
+    fun deleteCallsOlderThan(days: Int) {
+        if (days <= 0) return
+        val cutoff = System.currentTimeMillis() - days.toLong() * 24 * 3600 * 1000
+        writableDatabase.delete("calls", "ts < ?", arrayOf(cutoff.toString()))
     }
 
     /**

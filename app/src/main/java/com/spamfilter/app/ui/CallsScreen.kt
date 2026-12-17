@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spamfilter.app.R
 import com.spamfilter.app.data.CallEntry
+import com.spamfilter.app.data.CallerInfo
 import com.spamfilter.app.data.ContactUtils
 import com.spamfilter.app.data.Db
 import com.spamfilter.app.data.OnlineLookup
@@ -377,6 +378,7 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
                 CallCard(
                     call = call,
                     spamSource = spamSources[call.number],
+                    callerInfo = CallerInfo.info(call.number),
                     onVerify = { startVerify(call.number) },
                     onReportSpam = { reportSpam(call.number) }
                 )
@@ -496,6 +498,7 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
 private fun CallCard(
     call: CallEntry,
     spamSource: String? = null,
+    callerInfo: String? = null,
     onVerify: () -> Unit,
     onReportSpam: () -> Unit
 ) {
@@ -575,6 +578,15 @@ private fun CallCard(
                             modifier = Modifier.pointerInput(call.number) {
                                 detectTapGestures(onLongPress = { copyNumber() })
                             }
+                        )
+                    }
+                    if (!callerInfo.isNullOrBlank()) {
+                        Text(
+                            callerInfo,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(Modifier.height(2.dp))

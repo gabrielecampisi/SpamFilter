@@ -20,16 +20,38 @@ object Rules {
         return if (d.length >= 9) d.takeLast(9) else d
     }
 
-    /** Controlla un numero contro una regola esatta o con jolly (*). */
+    /** Controlla un numero contro una regola esatta, con jolly (*), cifra singola (#), intervallo (a-b) o regex (regex:...). */
     fun matches(pattern: String, number: String, wildcards: Boolean): Boolean {
         val clean = pattern.trim()
         if (clean.isEmpty()) return false
-        val pDigits = clean.filter { it.isDigit() || it == '*' }
-        if (pDigits.isEmpty()) return false
         val n = digits(number)
         if (n.isEmpty()) return false
 
-        val hasStar = pDigits.contains('*')
+        // Intervallo numerico: "123-456"
+        if (clean.contains("-") && !clean.startsWith("regex:")) {
+            val parts = clean.split("-")
+            if (parts.size == 2 && parts[0].all { it.isDigit() } && parts[1].all { it.isDigit() }) {
+                val num = n.toLongOrNull() ?: return false
+                val lo = parts[0].toLongOrNull() ?: return false
+                val hi = parts[1].toLongOrNull() ?: return false
+                return num in lo..hi
+            }
+        }
+
+        // Regex esplicita: "regex:^39333.*$"
+        if (clean.startsWith("regex:", true) && wildcards) {
+            val expr = clean.drop(6)
+            return try {
+                Regex(expr).containsMatchIn(n)
+            } catch (_: Throwable) {
+                false
+            }
+        }
+
+        val pDigits = clean.filter { it.isDigit() || it == '*' || it == '#' }
+        if (pDigits.isEmpty()) return false
+
+        val hasStar = pDigits.contains('*') || pDigits.contains('#')
         if (!hasStar) {
             if (pDigits == n) return true
             if (pDigits.length >= 9 && n.length >= 9 && pDigits.takeLast(9) == n.takeLast(9)) return true
@@ -46,7 +68,10 @@ object Rules {
             return false
         }
         if (!wildcards) return false
-        val regex = Regex("^" + pDigits.replace("*", ".*") + "$")
+        val regexStr = pDigits
+            .replace("*", ".*")
+            .replace("#", "\\d")
+        val regex = Regex("^" + regexStr + "$")
         if (regex.matches(n)) return true
         if (n.startsWith("39") && regex.matches(n.removePrefix("39"))) return true
         if (regex.matches("39" + n)) return true
