@@ -289,7 +289,10 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf("recommended" to "Consigliato", "strict" to "Strict", "contacts" to "Solo contatti", "off" to "Disattivato").forEach { (id, label) ->
                             FilterChip(
                                 selected = profile == id,
@@ -404,23 +407,25 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         prefs.quietHoursEnabled = it
                     }
                     if (quietHoursEnabled) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = quietStartText,
-                                onValueChange = { quietStartText = it },
-                                label = { Text("Inizio (HH:MM)") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = quietEndText,
-                                onValueChange = { quietEndText = it },
-                                label = { Text("Fine (HH:MM)") },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f)
-                            )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = quietStartText,
+                                    onValueChange = { quietStartText = it },
+                                    label = { Text("Inizio (HH:MM)") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = quietEndText,
+                                    onValueChange = { quietEndText = it },
+                                    label = { Text("Fine (HH:MM)") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             Button(onClick = {
                                 fun parse(t: String): Int? {
                                     val parts = t.split(":")
