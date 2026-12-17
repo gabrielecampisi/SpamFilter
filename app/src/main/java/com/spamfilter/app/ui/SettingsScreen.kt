@@ -440,36 +440,32 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(4.dp))
-                    var expectingExpanded by remember { mutableStateOf(false) }
-                    Box {
-                        OutlinedButton(onClick = { expectingExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (expectingUntil > System.currentTimeMillis()) "Modifica" else "Attiva", fontSize = 11.sp)
+                    var expectingChoice by remember { mutableStateOf("Disattiva") }
+                    val expectingActions = mapOf(
+                        "Disattiva" to { expectingUntil = 0L; prefs.expectingUntil = 0L },
+                        "1 ora" to { expectingUntil = System.currentTimeMillis() + 3600_000L; prefs.expectingUntil = expectingUntil },
+                        "3 ore" to { expectingUntil = System.currentTimeMillis() + 3 * 3600_000L; prefs.expectingUntil = expectingUntil },
+                        "Fino a mezzanotte" to {
+                            val cal = java.util.Calendar.getInstance().apply {
+                                set(java.util.Calendar.HOUR_OF_DAY, 23)
+                                set(java.util.Calendar.MINUTE, 59)
+                            }
+                            expectingUntil = cal.timeInMillis
+                            prefs.expectingUntil = expectingUntil
                         }
-                        DropdownMenu(expanded = expectingExpanded, onDismissRequest = { expectingExpanded = false }) {
-                            DropdownMenuItem(text = { Text("Disattiva") }, onClick = {
-                                expectingUntil = 0L
-                                prefs.expectingUntil = 0L
-                                expectingExpanded = false
-                            })
-                            DropdownMenuItem(text = { Text("1 ora") }, onClick = {
-                                expectingUntil = System.currentTimeMillis() + 3600_000L
-                                prefs.expectingUntil = expectingUntil
-                                expectingExpanded = false
-                            })
-                            DropdownMenuItem(text = { Text("3 ore") }, onClick = {
-                                expectingUntil = System.currentTimeMillis() + 3 * 3600_000L
-                                prefs.expectingUntil = expectingUntil
-                                expectingExpanded = false
-                            })
-                            DropdownMenuItem(text = { Text("Fino a mezzanotte") }, onClick = {
-                                val cal = java.util.Calendar.getInstance().apply {
-                                    set(java.util.Calendar.HOUR_OF_DAY, 23)
-                                    set(java.util.Calendar.MINUTE, 59)
-                                }
-                                expectingUntil = cal.timeInMillis
-                                prefs.expectingUntil = expectingUntil
-                                expectingExpanded = false
-                            })
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        expectingActions.keys.forEach { label ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = expectingChoice == label,
+                                    onClick = {
+                                        expectingChoice = label
+                                        expectingActions[label]?.invoke()
+                                    }
+                                )
+                                Text(label, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+                            }
                         }
                     }
                     Spacer(Modifier.height(8.dp))

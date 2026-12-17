@@ -290,9 +290,9 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
         }
 
         item {
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(selected = period == 0, onClick = { period = 0 }, label = { Text("Oggi") })
                 FilterChip(selected = period == 1, onClick = { period = 1 }, label = { Text("7 giorni") })
