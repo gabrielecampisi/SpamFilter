@@ -118,10 +118,11 @@ object SpamRepository {
                 if (okSources == 0) error("Nessuna fonte raggiungibile")
                 if (entries.isEmpty()) error("Nessun numero scaricato")
 
-                Db.get(context).replaceSpam(entries)
+                Db.get(context).mergeSpam(entries)
                 invalidate()
+                val total = Db.get(context).spamCount()
                 val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-                SyncResult(entries.size, date, okSources)
+                SyncResult(total, date, okSources)
             }
         }
 
@@ -271,6 +272,7 @@ object SpamRepository {
     private fun fetchShopsicuro(out: MutableMap<String, String>): Boolean {
         var ok = false
         var page = 1
+        var emptyPages = 0
         while (page <= 200) {
             val html = try {
                 httpGet("https://www.shopsicuro.it/numeri-spam?page=$page", 15000)
@@ -283,8 +285,11 @@ object SpamRepository {
             for (n in nums) {
                 if (addEntryToMap(out, "+$n", "NumeroSicuro")) added++
             }
-            if (added == 0 && page > 1) {
-                // maybe end
+            if (added == 0) {
+                emptyPages++
+                if (emptyPages >= 2) break
+            } else {
+                emptyPages = 0
             }
             ok = true
             page++
