@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -140,6 +141,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
             "ignore" -> {
                 prefs.ignoreContacts = true
                 ignoreContacts = true
+                profile = "personalizzato"
+                prefs.profile = "personalizzato"
             }
             "showname" -> {
                 prefs.showContactName = true
@@ -148,6 +151,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
             "blocknon" -> {
                 prefs.blockNonContacts = true
                 blockNonContacts = true
+                profile = "personalizzato"
+                prefs.profile = "personalizzato"
             }
         }
     }
@@ -304,6 +309,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         protectionEnabled = it
                         prefs.protectionEnabled = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                         onChanged()
                     }
                     Spacer(Modifier.height(8.dp))
@@ -314,72 +321,79 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf("recommended" to "Consigliato", "strict" to "Strict", "contacts" to "Solo contatti", "off" to "Disattivato").forEach { (id, label) ->
-                            FilterChip(
-                                selected = profile == id,
-                                onClick = {
-                                    profile = id
-                                    prefs.profile = id
-                                    when (id) {
-                                        "recommended" -> {
-                                            prefs.protectionEnabled = true
-                                            prefs.ignoreContacts = true
-                                            prefs.blockNonContacts = false
-                                            prefs.blockForeign = false
-                                            prefs.blockUnverified = false
-                                            prefs.blockPrivate = false
-                                            prefs.silenceBlocked = false
-                                            prefs.callbackProtection = true
-                                            protectionEnabled = true
-                                            ignoreContacts = true
-                                            blockNonContacts = false
-                                            blockForeign = false
-                                            blockUnverified = false
-                                            blockPrivate = false
-                                            silenceBlocked = false
-                                            callbackProtection = true
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf(
+                            "recommended" to "Consigliato",
+                            "strict" to "Strict",
+                            "contacts" to "Solo contatti",
+                            "off" to "Disattivato",
+                            "personalizzato" to "Personalizzato"
+                        ).forEach { (id, label) ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = profile == id,
+                                    onClick = {
+                                        profile = id
+                                        prefs.profile = id
+                                        when (id) {
+                                            "recommended" -> {
+                                                prefs.protectionEnabled = true
+                                                prefs.ignoreContacts = true
+                                                prefs.blockNonContacts = false
+                                                prefs.blockForeign = false
+                                                prefs.blockUnverified = false
+                                                prefs.blockPrivate = false
+                                                prefs.silenceBlocked = false
+                                                prefs.callbackProtection = true
+                                                protectionEnabled = true
+                                                ignoreContacts = true
+                                                blockNonContacts = false
+                                                blockForeign = false
+                                                blockUnverified = false
+                                                blockPrivate = false
+                                                silenceBlocked = false
+                                                callbackProtection = true
+                                            }
+                                            "strict" -> {
+                                                prefs.protectionEnabled = true
+                                                prefs.ignoreContacts = true
+                                                prefs.blockNonContacts = false
+                                                prefs.blockForeign = true
+                                                prefs.blockUnverified = true
+                                                prefs.blockPrivate = true
+                                                prefs.callbackProtection = true
+                                                protectionEnabled = true
+                                                ignoreContacts = true
+                                                blockNonContacts = false
+                                                blockForeign = true
+                                                blockUnverified = true
+                                                blockPrivate = true
+                                                callbackProtection = true
+                                            }
+                                            "contacts" -> {
+                                                prefs.protectionEnabled = true
+                                                prefs.blockNonContacts = true
+                                                prefs.callbackProtection = true
+                                                protectionEnabled = true
+                                                blockNonContacts = true
+                                                callbackProtection = true
+                                            }
+                                            "off" -> {
+                                                prefs.protectionEnabled = false
+                                                protectionEnabled = false
+                                            }
                                         }
-                                        "strict" -> {
-                                            prefs.protectionEnabled = true
-                                            prefs.ignoreContacts = true
-                                            prefs.blockNonContacts = false
-                                            prefs.blockForeign = true
-                                            prefs.blockUnverified = true
-                                            prefs.blockPrivate = true
-                                            prefs.callbackProtection = true
-                                            protectionEnabled = true
-                                            ignoreContacts = true
-                                            blockNonContacts = false
-                                            blockForeign = true
-                                            blockUnverified = true
-                                            blockPrivate = true
-                                            callbackProtection = true
-                                        }
-                                        "contacts" -> {
-                                            prefs.protectionEnabled = true
-                                            prefs.blockNonContacts = true
-                                            prefs.callbackProtection = true
-                                            protectionEnabled = true
-                                            blockNonContacts = true
-                                            callbackProtection = true
-                                        }
-                                        "off" -> {
-                                            prefs.protectionEnabled = false
-                                            protectionEnabled = false
-                                        }
+                                        onChanged()
                                     }
-                                    protectionEnabled = prefs.protectionEnabled
-                                    callbackProtection = prefs.callbackProtection
-                                    onChanged()
-                                },
-                                label = { Text(label, fontSize = 11.sp) }
-                            )
+                                )
+                                Text(label, fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
+                            }
                         }
                     }
+    
                     SettingSwitch(
                         "Protezione callback",
                         callbackProtection,
@@ -388,6 +402,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         callbackProtection = it
                         prefs.callbackProtection = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Mi aspetto una chiamata", fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -430,6 +446,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         quietHoursEnabled = it
                         prefs.quietHoursEnabled = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                     }
                     if (quietHoursEnabled) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -486,6 +504,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         wildcards = it
                         prefs.wildcards = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                     }
                     SettingSwitch(
                         "Ignora contatti",
@@ -496,6 +516,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         onContactToggle("ignore", checked) {
                             prefs.ignoreContacts = false
                             ignoreContacts = false
+                            profile = "personalizzato"
+                            prefs.profile = "personalizzato"
                         }
                     }
                     SettingSwitch(
@@ -518,6 +540,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         onContactToggle("blocknon", checked) {
                             prefs.blockNonContacts = false
                             blockNonContacts = false
+                            profile = "personalizzato"
+                            prefs.profile = "personalizzato"
                         }
                     }
                     SettingSwitch(
@@ -528,6 +552,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         blockUnverified = it
                         prefs.blockUnverified = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                     }
                     SettingSwitch(
                         "Blocca chiamate dall'estero",
@@ -537,6 +563,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         blockForeign = it
                         prefs.blockForeign = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                     }
                     SettingSwitch(
                         "Blocca numeri privati",
@@ -546,6 +574,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         blockPrivate = it
                         prefs.blockPrivate = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                     }
 
                     SettingSwitch(
@@ -573,6 +603,8 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                     ) {
                         silenceBlocked = it
                         prefs.silenceBlocked = it
+                        profile = "personalizzato"
+                        prefs.profile = "personalizzato"
                     }
                     SettingSwitch(
                         "Notifica i blocchi",
