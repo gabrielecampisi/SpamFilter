@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Lock
@@ -40,6 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -423,7 +427,11 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         prefs.profile = "personalizzato"
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("Mi aspetto una chiamata", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Call, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Mi aspetto una chiamata", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    }
                     Text(
                         if (expectingUntil > System.currentTimeMillis())
                             "Attiva fino a ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.ITALIAN).format(java.util.Date(expectingUntil))}"
@@ -432,27 +440,37 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(onClick = {
-                            expectingUntil = System.currentTimeMillis() + 3600_000L
-                            prefs.expectingUntil = expectingUntil
-                        }) { Text("1 ora", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
-                            expectingUntil = System.currentTimeMillis() + 3 * 3600_000L
-                            prefs.expectingUntil = expectingUntil
-                        }) { Text("3 ore", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
-                            val cal = java.util.Calendar.getInstance().apply {
-                                set(java.util.Calendar.HOUR_OF_DAY, 23)
-                                set(java.util.Calendar.MINUTE, 59)
-                            }
-                            expectingUntil = cal.timeInMillis
-                            prefs.expectingUntil = expectingUntil
-                        }) { Text("Fino a mezzanotte", fontSize = 11.sp) }
-                        OutlinedButton(onClick = {
-                            expectingUntil = 0L
-                            prefs.expectingUntil = 0L
-                        }) { Text("Disattiva", fontSize = 11.sp) }
+                    var expectingExpanded by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { expectingExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (expectingUntil > System.currentTimeMillis()) "Modifica" else "Attiva", fontSize = 11.sp)
+                        }
+                        DropdownMenu(expanded = expectingExpanded, onDismissRequest = { expectingExpanded = false }) {
+                            DropdownMenuItem(text = { Text("Disattiva") }, onClick = {
+                                expectingUntil = 0L
+                                prefs.expectingUntil = 0L
+                                expectingExpanded = false
+                            })
+                            DropdownMenuItem(text = { Text("1 ora") }, onClick = {
+                                expectingUntil = System.currentTimeMillis() + 3600_000L
+                                prefs.expectingUntil = expectingUntil
+                                expectingExpanded = false
+                            })
+                            DropdownMenuItem(text = { Text("3 ore") }, onClick = {
+                                expectingUntil = System.currentTimeMillis() + 3 * 3600_000L
+                                prefs.expectingUntil = expectingUntil
+                                expectingExpanded = false
+                            })
+                            DropdownMenuItem(text = { Text("Fino a mezzanotte") }, onClick = {
+                                val cal = java.util.Calendar.getInstance().apply {
+                                    set(java.util.Calendar.HOUR_OF_DAY, 23)
+                                    set(java.util.Calendar.MINUTE, 59)
+                                }
+                                expectingUntil = cal.timeInMillis
+                                prefs.expectingUntil = expectingUntil
+                                expectingExpanded = false
+                            })
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     SettingSwitch(
