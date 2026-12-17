@@ -23,6 +23,9 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -285,9 +288,23 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 onClick = { selectedSection = idx }
                             ) {
-                                Column(Modifier.padding(12.dp)) {
-                                    Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                    Text(sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = when (idx) {
+                                            0 -> Icons.Filled.Lock
+                                            1 -> Icons.Filled.Settings
+                                            2 -> Icons.Filled.Refresh
+                                            else -> Icons.Filled.Info
+                                        },
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column {
+                                        Text(title, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                        Text(sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
@@ -299,7 +316,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
             if (selectedSection != 0) return@item
             AppCard {
                 Column {
-                    CardTitle("Protezione")
+                    CardTitle("Protezione", icon = Icons.Filled.Lock)
                     Spacer(Modifier.height(4.dp))
                     SettingSwitch(
                         "Protezione attiva",
@@ -628,7 +645,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
             if (selectedSection != 1) return@item
             AppCard {
                 Column {
-                    CardTitle("Controllo online")
+                    CardTitle("Controllo online", icon = Icons.Filled.Settings)
                     Spacer(Modifier.height(4.dp))
                     SettingSwitch(
                         "Controllo online attivo",
@@ -831,7 +848,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
             if (selectedSection != 2) return@item
             AppCard {
                 Column {
-                    CardTitle("Database")
+                    CardTitle("Database", icon = Icons.Filled.Refresh)
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "Frequenza aggiornamento automatico (ore, 1-48)",
@@ -987,7 +1004,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
             if (selectedSection != 3) return@item
             AppCard {
                 Column {
-                    CardTitle("Dati e configurazione")
+                    CardTitle("Dati e configurazione", icon = Icons.Filled.Info)
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = { confirmClear = true },
