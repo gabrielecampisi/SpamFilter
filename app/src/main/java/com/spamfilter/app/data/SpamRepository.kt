@@ -4,6 +4,9 @@ import android.content.Context
 import android.util.JsonReader
 import android.util.JsonToken
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedReader
@@ -16,7 +19,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
-data class SyncResult(val count: Int, val date: String)
+data class SyncResult(val count: Int, val date: String, val sources: Int = 0)
 
 object SpamRepository {
     private val cache = AtomicReference<HashMap<String, String>?>(null)
@@ -68,59 +71,48 @@ object SpamRepository {
                 val entries = LinkedHashMap<String, String>()
                 var okSources = 0
 
-                if (customUrl.isNotBlank()) {
-                    try {
-                        fetchFeed(customUrl) { k, v -> if (!entries.containsKey(k)) entries[k] = v }
-                        okSources++
-                    } catch (_: Throwable) {
+                // Le fonti vengono scaricate in parallelo; il merge resta nell'ordine
+                // di priorità originale, così le etichette più specifiche vincono.
+                coroutineScope {
+                    val customTask: Deferred<Pair<Boolean, Map<String, String>>> =
+                        async(Dispatchers.IO) {
+                            val m = LinkedHashMap<String, String>()
+                            if (customUrl.isNotBlank()) {
+                                try {
+                                    fetchFeed(customUrl) { k, v -> if (!m.containsKey(k)) m[k] = v }
+                                    true to m
+                                } catch (_: Throwable) {
+                                    false to m
+                                }
+                            } else {
+                                false to m
+                            }
+                        }
+
+                    val tasks = listOf(
+                        async(Dispatchers.IO) { runSource { m -> fetchCallFilterForum(m); m.isNotEmpty() } },
+                        async(Dispatchers.IO) { runSource { m -> fetchMichiama(m); m.isNotEmpty() } },
+                        async(Dispatchers.IO) { runSource { m -> fetchWhoseno(m); m.isNotEmpty() } },
+                        async(Dispatchers.IO) { runSource { m -> fetchHoCall(m) } },
+                        async(Dispatchers.IO) { runSource { m -> fetchChiMiHaChiamato(m) } },
+                        async(Dispatchers.IO) { runSource { m -> fetchBlocklistTelefonica(m) } },
+                        async(Dispatchers.IO) { runSource { m -> fetchShopsicuro(m) } },
+                        async(Dispatchers.IO) { runSource { m -> fetchOros42(m) } },
+                        async(Dispatchers.IO) { runSource { m -> fetchDontobi(m) } },
+                        async(Dispatchers.IO) { runSource { m -> fetchPezzaliguard(m) } },
+                        async(Dispatchers.IO) { runSource { m -> fetchTeleph0ne(context, m) } }
+                    )
+
+                    val results = ArrayList<Pair<Boolean, Map<String, String>>>(tasks.size + 1)
+                    results.add(customTask.await())
+                    for (t in tasks) results.add(t.await())
+
+                    for ((ok, sourceEntries) in results) {
+                        if (ok) okSources++
+                        for ((k, v) in sourceEntries) {
+                            if (!entries.containsKey(k)) entries[k] = v
+                        }
                     }
-                }
-                try {
-                    fetchCallFilterForum(entries)
-                    okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    fetchMichiama(entries)
-                    okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    fetchWhoseno(entries)
-                    okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchHoCall(entries)) okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchChiMiHaChiamato(entries)) okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchBlocklistTelefonica(entries)) okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchShopsicuro(entries)) okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchOros42(entries)) okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchDontobi(entries)) okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchPezzaliguard(entries)) okSources++
-                } catch (_: Throwable) {
-                }
-                try {
-                    if (fetchTeleph0ne(context, entries)) okSources++
-                } catch (_: Throwable) {
                 }
 
                 if (okSources == 0) error("Nessuna fonte raggiungibile")
@@ -129,9 +121,21 @@ object SpamRepository {
                 Db.get(context).replaceSpam(entries)
                 invalidate()
                 val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())
-                SyncResult(entries.size, date)
+                SyncResult(entries.size, date, okSources)
             }
         }
+
+    private inline fun runSource(
+        block: (MutableMap<String, String>) -> Boolean
+    ): Pair<Boolean, Map<String, String>> {
+        val m = LinkedHashMap<String, String>()
+        return try {
+            val ok = block(m)
+            ok to m
+        } catch (_: Throwable) {
+            false to m
+        }
+    }
 
     // ---------- Fonti ----------
 

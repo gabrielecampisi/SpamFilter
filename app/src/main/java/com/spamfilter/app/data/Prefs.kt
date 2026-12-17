@@ -44,28 +44,28 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("online_lookup", v).apply()
 
     var quiettoKey: String
-        get() = sp.getString("quietto_key", "") ?: ""
-        set(v) = sp.edit().putString("quietto_key", v.trim()).apply()
+        get() = cleanKey(sp.getString("quietto_key", "") ?: "")
+        set(v) = sp.edit().putString("quietto_key", cleanKey(v)).apply()
 
     var phoneblockToken: String
-        get() = sp.getString("phoneblock_token", "") ?: ""
-        set(v) = sp.edit().putString("phoneblock_token", v.trim()).apply()
+        get() = cleanKey(sp.getString("phoneblock_token", "") ?: "")
+        set(v) = sp.edit().putString("phoneblock_token", cleanKey(v)).apply()
 
     var ipqsKey: String
-        get() = sp.getString("ipqs_key", "") ?: ""
-        set(v) = sp.edit().putString("ipqs_key", v.trim()).apply()
+        get() = cleanKey(sp.getString("ipqs_key", "") ?: "")
+        set(v) = sp.edit().putString("ipqs_key", cleanKey(v)).apply()
 
     var twilioSid: String
-        get() = sp.getString("twilio_sid", "") ?: ""
-        set(v) = sp.edit().putString("twilio_sid", v.trim()).apply()
+        get() = cleanKey(sp.getString("twilio_sid", "") ?: "")
+        set(v) = sp.edit().putString("twilio_sid", cleanKey(v)).apply()
 
     var twilioToken: String
-        get() = sp.getString("twilio_token", "") ?: ""
-        set(v) = sp.edit().putString("twilio_token", v.trim()).apply()
+        get() = cleanKey(sp.getString("twilio_token", "") ?: "")
+        set(v) = sp.edit().putString("twilio_token", cleanKey(v)).apply()
 
     var captainKey: String
-        get() = sp.getString("captain_key", "") ?: ""
-        set(v) = sp.edit().putString("captain_key", v.trim()).apply()
+        get() = cleanKey(sp.getString("captain_key", "") ?: "")
+        set(v) = sp.edit().putString("captain_key", cleanKey(v)).apply()
 
     var quiettoCount: Int
         get() = sp.getInt("quietto_count", 0)
@@ -98,5 +98,8 @@ class Prefs(context: Context) {
     companion object {
         /** URL facoltativo di un feed aggiuntivo (testo o JSON). Vuoto = nessuno. */
         const val DEFAULT_URL = ""
+
+        /** Rimuove spazi, a capo e tab introdotti copiando/incollando le chiavi. */
+        fun cleanKey(value: String): String = value.filterNot { it.isWhitespace() }
     }
 }

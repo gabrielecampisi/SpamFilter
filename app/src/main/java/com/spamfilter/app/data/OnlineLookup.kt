@@ -12,6 +12,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
+data class ServiceTestResult(
+    val name: String,
+    val ok: Boolean?,
+    val detail: String
+)
+
 /**
  * Controllo online dei numeri sconosciuti con Quietto (Italia) e PhoneBlock.
  * I risultati vengono salvati in cache (memoria + database) per evitare
@@ -30,10 +36,11 @@ object OnlineLookup {
     /** Esegue la ricerca con un tempo massimo, adatta a CallScreeningService. */
     fun lookupBlocking(context: Context, number: String, prefs: Prefs, timeoutMs: Long = 3000): String? {
         val app = context.applicationContext
+        val future = executor.submit<String?> { lookup(app, number, prefs) }
         return try {
-            val future = executor.submit<String?> { lookup(app, number, prefs) }
             future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) {
+            future.cancel(true)
             null
         }
     }
@@ -57,8 +64,8 @@ object OnlineLookup {
         val qKey = prefs.quiettoKey.trim()
         if (qKey.isNotEmpty() && quiettoAvailable(prefs)) {
             val res = quietto(e164, qKey)
-            prefs.quiettoCount = prefs.quiettoCount + 1
             if (res != null) {
+                prefs.quiettoCount = prefs.quiettoCount + 1
                 db.putCached(key, res.spam, res.label)
                 memCache[key] = Pair(res.spam, res.label)
                 if (res.spam) return res.label ?: "Quietto"
@@ -81,7 +88,15 @@ object OnlineLookup {
             if (tell.spam) return tell.label ?: "Tellows"
         }
 
-        // 4. IPQualityScore (richiede chiave API)
+        // 4. Should I Answer / Chi sta chiamando (comunità italiana)
+        val csc = chiStaChiamando(e164)
+        if (csc != null) {
+            db.putCached(key, csc.spam, csc.label)
+            memCache[key] = Pair(csc.spam, csc.label)
+            if (csc.spam) return csc.label ?: "Chi sta chiamando"
+        }
+
+        // 5. IPQualityScore (richiede chiave API)
         val ipqsK = prefs.ipqsKey.trim()
         if (ipqsK.isNotEmpty()) {
             val ipqs = ipqualityscore(e164, ipqsK)
@@ -92,7 +107,7 @@ object OnlineLookup {
             }
         }
 
-        // 5. Twilio Lookup + Nomorobo (richiede Account SID e Auth Token)
+        // 6. Twilio Lookup + Nomorobo (richiede Account SID e Auth Token)
         val twSid = prefs.twilioSid.trim()
         val twTok = prefs.twilioToken.trim()
         if (twSid.isNotEmpty() && twTok.isNotEmpty()) {
@@ -104,7 +119,7 @@ object OnlineLookup {
             }
         }
 
-        // 6. CaptainVerify HLR (richiede chiave API)
+        // 7. CaptainVerify HLR (richiede chiave API)
         val capK = prefs.captainKey.trim()
         if (capK.isNotEmpty()) {
             val cap = captainverify(e164, capK)
@@ -115,7 +130,7 @@ object OnlineLookup {
             }
         }
 
-        // 7. NumeroSicuro / ShopSicuro (scraping pagina pubblica)
+        // 8. NumeroSicuro / ShopSicuro (scraping pagina pubblica)
         val ns = shopsicuro(e164)
         if (ns != null) {
             db.putCached(key, ns.spam, ns.label)
@@ -123,6 +138,150 @@ object OnlineLookup {
             if (ns.spam) return ns.label ?: "NumeroSicuro"
         }
         return null
+    }
+
+    /**
+     * Verifica la raggiungibilità dei servizi online e la validità delle credenziali
+     * inserite, usando un numero di prova. Va chiamata da un thread di background.
+     */
+    fun testServices(
+        quiettoKey: String,
+        phoneblockToken: String,
+        ipqsKey: String,
+        twilioSid: String,
+        twilioToken: String,
+        captainKey: String
+    ): List<ServiceTestResult> {
+        val testNumber = "+393331234567"
+        val out = ArrayList<ServiceTestResult>()
+
+        val qKey = Prefs.cleanKey(quiettoKey)
+        if (qKey.isEmpty()) {
+            out.add(ServiceTestResult("Quietto", null, "API key non inserita"))
+        } else {
+            val ok = quietto(testNumber, qKey) != null
+            out.add(
+                ServiceTestResult(
+                    "Quietto",
+                    ok,
+                    if (ok) "Chiave valida, servizio raggiungibile"
+                    else "Chiave non valida o servizio non raggiungibile"
+                )
+            )
+        }
+
+        val pbToken = Prefs.cleanKey(phoneblockToken)
+        val pbOk = phoneblock(testNumber, pbToken) != null
+        out.add(
+            ServiceTestResult(
+                "PhoneBlock",
+                pbOk,
+                when {
+                    !pbOk -> "Servizio non raggiungibile o token non valido"
+                    pbToken.isEmpty() -> "Servizio raggiungibile (senza token)"
+                    else -> "Token accettato, servizio raggiungibile"
+                }
+            )
+        )
+
+        val tell = tellows(testNumber) != null
+        out.add(
+            ServiceTestResult(
+                "Tellows",
+                tell,
+                if (tell) "Servizio raggiungibile" else "Servizio non raggiungibile"
+            )
+        )
+
+        val csc = chiStaChiamando(testNumber) != null
+        out.add(
+            ServiceTestResult(
+                "Should I Answer",
+                csc,
+                if (csc) "Servizio raggiungibile (Chi sta chiamando)" else "Servizio non raggiungibile"
+            )
+        )
+
+        val ipqs = Prefs.cleanKey(ipqsKey)
+        if (ipqs.isEmpty()) {
+            out.add(ServiceTestResult("IPQualityScore", null, "Chiave non inserita"))
+        } else {
+            val body = try {
+                httpGet(
+                    "https://www.ipqualityscore.com/api/json/phone/" +
+                        URLEncoder.encode(ipqs, "UTF-8") + "/" +
+                        URLEncoder.encode(testNumber, "UTF-8")
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            if (body == null) {
+                out.add(ServiceTestResult("IPQualityScore", false, "Servizio non raggiungibile"))
+            } else {
+                try {
+                    val o = JSONObject(body)
+                    if (o.optBoolean("success", false)) {
+                        out.add(ServiceTestResult("IPQualityScore", true, "Chiave valida, servizio raggiungibile"))
+                    } else {
+                        val msg = o.optString("message").ifBlank { "Chiave non valida o non autorizzata" }
+                        out.add(ServiceTestResult("IPQualityScore", false, msg.take(140)))
+                    }
+                } catch (_: Throwable) {
+                    out.add(ServiceTestResult("IPQualityScore", false, "Risposta non valida dal servizio"))
+                }
+            }
+        }
+
+        val sid = Prefs.cleanKey(twilioSid)
+        val tok = Prefs.cleanKey(twilioToken)
+        if (sid.isEmpty() || tok.isEmpty()) {
+            out.add(ServiceTestResult("Twilio/Nomorobo", null, "Account SID o Auth Token non inseriti"))
+        } else {
+            val ok = twilioNomorobo(testNumber, sid, tok) != null
+            out.add(
+                ServiceTestResult(
+                    "Twilio/Nomorobo",
+                    ok,
+                    if (ok) "Credenziali valide, servizio raggiungibile"
+                    else "Credenziali non valide o add-on Nomorobo non disponibile"
+                )
+            )
+        }
+
+        val cap = Prefs.cleanKey(captainKey)
+        if (cap.isEmpty()) {
+            out.add(ServiceTestResult("CaptainVerify", null, "Chiave non inserita"))
+        } else {
+            val body = try {
+                httpGet(
+                    "https://api.captainverify.com/verify?phone=" +
+                        URLEncoder.encode(testNumber, "UTF-8") +
+                        "&apikey=" + URLEncoder.encode(cap, "UTF-8")
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            if (body == null) {
+                out.add(ServiceTestResult("CaptainVerify", false, "Servizio non raggiungibile"))
+            } else {
+                val trimmed = body.trim()
+                try {
+                    val o = JSONObject(trimmed)
+                    if (o.optBoolean("status", false)) {
+                        out.add(ServiceTestResult("CaptainVerify", true, "Chiave valida, servizio raggiungibile"))
+                    } else {
+                        val msg = o.optString("message").ifBlank {
+                            o.optString("error").ifBlank { "Chiave non valida o credito esaurito" }
+                        }
+                        out.add(ServiceTestResult("CaptainVerify", false, msg.take(140)))
+                    }
+                } catch (_: Throwable) {
+                    val msg = trimmed.ifBlank { "Risposta non valida dal servizio" }
+                    out.add(ServiceTestResult("CaptainVerify", false, msg.take(140)))
+                }
+            }
+        }
+        return out
     }
 
     fun toE164(number: String): String? {
@@ -229,10 +388,40 @@ object OnlineLookup {
         }
     }
 
+    /**
+     * Should I Answer (edizione italiana "Chi sta chiamando"): interroga la pagina
+     * pubblica del numero e usa il verdetto della comunità. Vengono considerati spam
+     * solo i numeri con almeno 3 valutazioni negative e più negative che positive.
+     */
+    private fun chiStaChiamando(e164: String): Verdict? {
+        return try {
+            val d = Rules.digits(e164)
+            val url = "https://www.chistachiamando.it/search?q=" +
+                URLEncoder.encode("+$d", "UTF-8")
+            val html = httpGet(url, timeoutMs = 2500) ?: return null
+            val counts = Regex(
+                """aria-label="(\d+)\s+positive,\s*(\d+)\s+neutre,\s*(\d+)\s+negative""""
+            ).find(html) ?: return null
+            val positive = counts.groupValues[1].toIntOrNull() ?: 0
+            val negative = counts.groupValues[3].toIntOrNull() ?: 0
+            if (negative < 3 || negative <= positive) return Verdict(false, null)
+            val category = Regex("""più spesso\s*<b>([^<]+)</b>""")
+                .find(html)?.groupValues?.get(1)?.trim()?.ifEmpty { null }
+            val label = if (category != null) {
+                "Chi sta chiamando: ${category.take(35)} ($negative negative)"
+            } else {
+                "Chi sta chiamando: $negative valutazioni negative"
+            }
+            Verdict(true, label.take(60))
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     private fun ipqualityscore(e164: String, apiKey: String): Verdict? {
         return try {
             val num = URLEncoder.encode(e164, "UTF-8")
-            val url = "https://ipqualityscore.com/api/json/phone/$apiKey/$num"
+            val url = "https://www.ipqualityscore.com/api/json/phone/$apiKey/$num"
             val body = httpGet(url) ?: return null
             val o = JSONObject(body)
             if (!o.optBoolean("success", true)) return null
@@ -306,10 +495,14 @@ object OnlineLookup {
         }
     }
 
-    private fun httpGet(url: String, headers: Map<String, String> = emptyMap()): String? {
+    private fun httpGet(
+        url: String,
+        headers: Map<String, String> = emptyMap(),
+        timeoutMs: Int = HTTP_TIMEOUT_MS
+    ): String? {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = HTTP_TIMEOUT_MS
-            readTimeout = HTTP_TIMEOUT_MS
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "SpamFilter/1.0")
             for ((k, v) in headers) setRequestProperty(k, v)

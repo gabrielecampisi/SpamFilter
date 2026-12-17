@@ -1,8 +1,10 @@
 package com.spamfilter.app
 
+import android.Manifest
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
@@ -109,15 +111,22 @@ class SpamScreeningService : CallScreeningService() {
     }
 
     private fun notifyBlocked(number: String, reason: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         val intent = Intent(this, MainActivity::class.java)
         val pi = PendingIntent.getActivity(
-            this, 0, intent,
+            this, number.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val n = NotificationCompat.Builder(this, App.CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_call)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setColor(0xFF0E9F6E.toInt())
             .setContentTitle("Chiamata bloccata: $number")
             .setContentText(reason)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()

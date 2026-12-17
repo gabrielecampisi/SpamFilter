@@ -19,7 +19,10 @@ class App : Application() {
             CHANNEL_ID,
             "Chiamate bloccate",
             NotificationManager.IMPORTANCE_LOW
-        )
+        ).apply {
+            description = "Notifiche per le chiamate bloccate da SpamFilter"
+            enableVibration(false)
+        }
         nm.createNotificationChannel(channel)
     }
 

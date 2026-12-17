@@ -4,6 +4,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
 
 data class CallEntry(
     val id: Long,
@@ -21,7 +26,7 @@ data class Stats(val total: Int, val blocked: Int, val allowed: Int)
 data class CachedVerdict(val spam: Boolean, val label: String?, val ts: Long)
 
 class Db private constructor(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "spamfilter.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "spamfilter.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -32,12 +37,23 @@ class Db private constructor(context: Context) :
         db.execSQL("CREATE TABLE spam(key TEXT PRIMARY KEY, label TEXT)")
         db.execSQL("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
         db.execSQL("CREATE TABLE lookup_cache(key TEXT PRIMARY KEY, spam INTEGER, label TEXT, ts INTEGER)")
+        createIndexes(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("CREATE TABLE IF NOT EXISTS lookup_cache(key TEXT PRIMARY KEY, spam INTEGER, label TEXT, ts INTEGER)")
         }
+        if (oldVersion < 3) {
+            createIndexes(db)
+        }
+    }
+
+    private fun createIndexes(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_calls_ts ON calls(ts)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_calls_number ON calls(number)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_calls_outcome ON calls(outcome)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_rules_list ON rules(list)")
     }
 
     fun insertCall(number: String, name: String, outcome: String, reason: String?, ts: Long) {
@@ -60,8 +76,8 @@ class Db private constructor(context: Context) :
             while (c.moveToNext()) {
                 out.add(
                     CallEntry(
-                        c.getLong(0), c.getString(1), c.getString(2) ?: "",
-                        c.getString(3), if (c.isNull(4)) null else c.getString(4), c.getLong(5)
+                        c.getLong(0), c.getString(1) ?: "", c.getString(2) ?: "",
+                        c.getString(3) ?: "", if (c.isNull(4)) null else c.getString(4), c.getLong(5)
                     )
                 )
             }
@@ -121,13 +137,36 @@ class Db private constructor(context: Context) :
         writableDatabase.delete("calls", null, null)
     }
 
+    /**
+     * Aggiunge o aggiorna una regola. Se la nuova etichetta è vuota mantiene
+     * quella esistente. La stessa regex viene spostata nella lista indicata.
+     */
     fun addRule(number: String, label: String, list: String) {
-        val cv = ContentValues().apply {
-            put("number", number)
-            put("label", label)
-            put("list", list)
+        val db = writableDatabase
+        val cleanNumber = number.trim()
+        if (cleanNumber.isEmpty()) return
+        val cleanLabel = label.trim()
+        synchronized(this) {
+            var existingId: Long? = null
+            var existingLabel = ""
+            db.rawQuery("SELECT id, label FROM rules WHERE number=? LIMIT 1", arrayOf(cleanNumber)).use { c ->
+                if (c.moveToFirst()) {
+                    existingId = c.getLong(0)
+                    existingLabel = c.getString(1) ?: ""
+                }
+            }
+            val cv = ContentValues().apply {
+                put("number", cleanNumber)
+                put("label", cleanLabel.ifEmpty { existingLabel })
+                put("list", list)
+            }
+            val id = existingId
+            if (id != null) {
+                db.update("rules", cv, "id=?", arrayOf(id.toString()))
+            } else {
+                db.insert("rules", null, cv)
+            }
         }
-        writableDatabase.insertWithOnConflict("rules", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun removeRule(id: Long) {
@@ -206,13 +245,26 @@ class Db private constructor(context: Context) :
         writableDatabase.delete("lookup_cache", null, null)
     }
 
+    /**
+     * Importa le chiamate in entrata degli ultimi 30 giorni dalla cronologia di sistema.
+     * Evita duplicati già registrati dal filtro chiamate (stesso numero entro 2 minuti).
+     */
     fun importFromCallLog(context: Context) {
         if (context.checkSelfPermission(android.Manifest.permission.READ_CALL_LOG) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         ) return
-        val existing = mutableSetOf<Pair<String, Long>>()
-        readableDatabase.rawQuery("SELECT number, ts FROM calls", null).use { c ->
-            while (c.moveToNext()) existing.add(c.getString(0) to c.getLong(1))
+        val now = System.currentTimeMillis()
+        val since = now - 30L * 24 * 3600 * 1000
+        val dedupeWindowMs = 120_000L
+        val existing = HashMap<String, MutableList<Long>>()
+        readableDatabase.rawQuery(
+            "SELECT number, ts FROM calls WHERE ts >= ?",
+            arrayOf((since - dedupeWindowMs).toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val num = c.getString(0) ?: ""
+                existing.getOrPut(num) { ArrayList() }.add(c.getLong(1))
+            }
         }
         val projection = arrayOf(
             android.provider.CallLog.Calls.NUMBER,
@@ -221,24 +273,46 @@ class Db private constructor(context: Context) :
             android.provider.CallLog.Calls.CACHED_NAME
         )
         val uri = android.provider.CallLog.Calls.CONTENT_URI
-        val sel = "${android.provider.CallLog.Calls.TYPE}=?"
-        val selArgs = arrayOf(android.provider.CallLog.Calls.INCOMING_TYPE.toString())
+        val sel = "${android.provider.CallLog.Calls.TYPE}=? AND ${android.provider.CallLog.Calls.DATE}>=?"
+        val selArgs = arrayOf(
+            android.provider.CallLog.Calls.INCOMING_TYPE.toString(),
+            since.toString()
+        )
         val sort = "${android.provider.CallLog.Calls.DATE} DESC"
         val cursor = context.contentResolver.query(uri, projection, sel, selArgs, sort) ?: return
         cursor.use { c ->
             val idxNum = c.getColumnIndexOrThrow(android.provider.CallLog.Calls.NUMBER)
             val idxDate = c.getColumnIndexOrThrow(android.provider.CallLog.Calls.DATE)
             val idxName = c.getColumnIndexOrThrow(android.provider.CallLog.Calls.CACHED_NAME)
-            val since = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
+            val toInsert = ArrayList<Triple<String, String, Long>>()
             while (c.moveToNext()) {
                 val number = c.getString(idxNum) ?: continue
                 val date = c.getLong(idxDate)
                 if (date < since) continue
-                if (existing.contains(number to date)) continue
+                val times = existing[number]
+                if (times != null && times.any { abs(it - date) <= dedupeWindowMs }) continue
                 val name = c.getString(idxName) ?: ""
-                // incoming only; outcome assumed incoming for this import
-                insertCall(number, name, "incoming", null, date)
-                existing.add(number to date)
+                toInsert.add(Triple(number, name, date))
+                existing.getOrPut(number) { ArrayList() }.add(date)
+            }
+            if (toInsert.isNotEmpty()) {
+                val db = writableDatabase
+                db.beginTransaction()
+                try {
+                    for ((number, name, date) in toInsert) {
+                        val cv = ContentValues().apply {
+                            put("number", number)
+                            put("name", name)
+                            put("outcome", "incoming")
+                            put("reason", null as String?)
+                            put("ts", date)
+                        }
+                        db.insert("calls", null, cv)
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
             }
         }
     }
@@ -257,7 +331,7 @@ class Db private constructor(context: Context) :
     fun topBlockedNumbers(limit: Int): List<Pair<String, Int>> {
         val out = ArrayList<Pair<String, Int>>()
         readableDatabase.rawQuery(
-            "SELECT number, COUNT(*) FROM calls WHERE outcome='blocked' GROUP BY number ORDER BY COUNT(*) DESC LIMIT ?",
+            "SELECT number, COUNT(*) FROM calls WHERE outcome='blocked' AND number != '' GROUP BY number ORDER BY COUNT(*) DESC LIMIT ?",
             arrayOf(limit.toString())
         ).use { c ->
             while (c.moveToNext()) out.add(c.getString(0) to c.getInt(1))
@@ -265,23 +339,38 @@ class Db private constructor(context: Context) :
         return out
     }
 
+    /** Conteggio dei blocchi per giorno di calendario locale, dal meno recente a oggi. */
     fun dailyBlockedCounts(days: Int): List<Pair<String, Int>> {
-        val out = ArrayList<Pair<String, Int>>()
-        val now = System.currentTimeMillis()
-        for (i in days - 1 downTo 0) {
-            val start = now - (i + 1) * 24L * 3600 * 1000
-            val end = now - i * 24L * 3600 * 1000
-            readableDatabase.rawQuery(
-                "SELECT COUNT(*) FROM calls WHERE outcome='blocked' AND ts >= ? AND ts < ?",
-                arrayOf(start.toString(), end.toString())
-            ).use { c ->
-                val count = if (c.moveToFirst()) c.getInt(0) else 0
-                val label = java.text.SimpleDateFormat("dd/MM", java.util.Locale.ITALIAN)
-                    .format(java.util.Date(end))
-                out.add(label to count)
+        if (days <= 0) return emptyList()
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, -(days - 1))
+        }
+        val starts = LongArray(days + 1)
+        for (i in 0..days) {
+            starts[i] = cal.timeInMillis
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        val counts = IntArray(days)
+        readableDatabase.rawQuery(
+            "SELECT ts FROM calls WHERE outcome='blocked' AND ts >= ? AND ts < ?",
+            arrayOf(starts[0].toString(), starts[days].toString())
+        ).use { c ->
+            while (c.moveToNext()) {
+                val ts = c.getLong(0)
+                for (i in 0 until days) {
+                    if (ts >= starts[i] && ts < starts[i + 1]) {
+                        counts[i]++
+                        break
+                    }
+                }
             }
         }
-        return out
+        val fmt = SimpleDateFormat("dd/MM", Locale.ITALIAN)
+        return (0 until days).map { i -> fmt.format(Date(starts[i])) to counts[i] }
     }
 
     companion object {

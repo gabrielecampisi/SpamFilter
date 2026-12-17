@@ -61,16 +61,9 @@ object Rules {
         val d = digits(number)
         if (d.isEmpty()) return false
         val trimmed = number.trim()
-        val explicitInternational = trimmed.startsWith("+") || d.startsWith("00")
-        if (d.startsWith("39") && d.length in 11..13) return false
-        if (d.startsWith("0039") && d.length in 13..15) return false
-        if (explicitInternational) {
-            // Prefisso italiano già gestito sopra.
-            return true
-        }
-        // Numeri nazionali italiani (fissi 0... o mobili 3...).
-        if (d.startsWith("0") && d.length in 9..11) return false
-        if (d.startsWith("3") && d.length == 10) return false
+        if (trimmed.startsWith("+")) return !d.startsWith("39")
+        if (d.startsWith("00")) return !d.startsWith("0039")
+        // Numeri nazionali scritti senza prefisso internazionale.
         return false
     }
 
@@ -91,7 +84,7 @@ object Rules {
 
     /** Verifica se il numero è già presente nel database spam o tra i contatti. */
     fun isKnown(context: Context, number: String): Boolean {
-        return Db.get(context).isKnownContact(number) || lookupSpam(Db.get(context), number) != null
+        return ContactUtils.isContact(context, number) || lookupSpam(Db.get(context), number) != null
     }
 }
 
