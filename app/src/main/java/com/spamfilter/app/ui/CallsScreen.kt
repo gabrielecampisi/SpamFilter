@@ -73,6 +73,7 @@ import com.spamfilter.app.R
 import com.spamfilter.app.data.CallEntry
 import com.spamfilter.app.data.ContactUtils
 import com.spamfilter.app.data.Db
+import com.spamfilter.app.data.OnlineLookup
 import com.spamfilter.app.data.Prefs
 import com.spamfilter.app.data.Rules
 import com.spamfilter.app.data.SpamRepository
@@ -190,7 +191,10 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
     fun startVerify(number: String) {
         verify = VerifyState(number = number, loading = true, onlineEnabled = prefs.onlineLookup)
         scope.launch {
-            val verdict = withContext(Dispatchers.IO) { Rules.lookupFree(ctx, number) }
+            val verdict = withContext(Dispatchers.IO) {
+                OnlineLookup.clearCached(ctx, number)
+                Rules.lookupFree(ctx, number)
+            }
             val current = verify
             if (current != null && current.number == number && current.loading) {
                 verify = current.copy(loading = false, verdict = verdict)

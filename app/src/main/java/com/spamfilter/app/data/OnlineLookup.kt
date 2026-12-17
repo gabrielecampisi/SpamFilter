@@ -310,6 +310,13 @@ object OnlineLookup {
         return out
     }
 
+    /** Rimuove il verdetto in cache per un numero, per forzare un nuovo controllo. */
+    fun clearCached(context: Context, number: String) {
+        val key = Rules.keyFor(number) ?: return
+        memCache.remove(key)
+        Db.get(context).clearCached(key)
+    }
+
     fun toE164(number: String): String? {
         val trimmed = number.trim()
         val d = Rules.digits(trimmed)

@@ -257,6 +257,10 @@ class Db private constructor(context: Context) :
         writableDatabase.delete("lookup_cache", null, null)
     }
 
+    fun clearCached(key: String) {
+        writableDatabase.delete("lookup_cache", "key=?", arrayOf(key))
+    }
+
     /**
      * Importa le chiamate in entrata degli ultimi 30 giorni dalla cronologia di sistema.
      * Evita duplicati già registrati dal filtro chiamate (stesso numero entro 2 minuti).
