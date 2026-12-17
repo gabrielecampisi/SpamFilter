@@ -186,16 +186,9 @@ class Db private constructor(context: Context) :
         return out
     }
 
+    /** Aggiunge i numeri senza rimuovere quelli già presenti (mai cancellare). */
     fun replaceSpam(entries: Map<String, String>) {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            db.delete("spam", null, null)
-            insertSpamRows(db, entries)
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
+        mergeSpam(entries)
     }
 
     /** Aggiunge o aggiorna numeri nel database spam senza rimuovere quelli esistenti. */
