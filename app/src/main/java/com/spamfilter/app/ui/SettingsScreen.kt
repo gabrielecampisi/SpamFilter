@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -96,6 +98,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
     var quietEndText by remember { mutableStateOf("%02d:%02d".format(prefs.quietEnd / 60, prefs.quietEnd % 60)) }
     var autoCleanupDays by remember { mutableStateOf(prefs.autoCleanupDays.toString()) }
     var showProtectionTest by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf(0) }
     var blockPrivate by remember { mutableStateOf(prefs.blockPrivate) }
     var silenceBlocked by remember { mutableStateOf(prefs.silenceBlocked) }
     var hours by remember { mutableStateOf(prefs.syncHours.toString()) }
@@ -251,6 +254,18 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = selectedSection == 0, onClick = { selectedSection = 0 }, label = { Text("Protezione") })
+                FilterChip(selected = selectedSection == 1, onClick = { selectedSection = 1 }, label = { Text("Online") })
+                FilterChip(selected = selectedSection == 2, onClick = { selectedSection = 2 }, label = { Text("Database") })
+                FilterChip(selected = selectedSection == 3, onClick = { selectedSection = 3 }, label = { Text("Dati") })
+            }
+        }
+        item {
+            if (selectedSection != 0) return@item
             AppCard {
                 Column {
                     CardTitle("Protezione")
@@ -542,6 +557,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
         }
 
         item {
+            if (selectedSection != 1) return@item
             AppCard {
                 Column {
                     CardTitle("Controllo online")
@@ -744,6 +760,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
         }
 
         item {
+            if (selectedSection != 2) return@item
             AppCard {
                 Column {
                     CardTitle("Database")
@@ -899,6 +916,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
         }
 
         item {
+            if (selectedSection != 3) return@item
             AppCard {
                 Column {
                     CardTitle("Dati e configurazione")
