@@ -563,7 +563,12 @@ object OnlineLookup {
                 .find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val pos = Regex("(\\d+)\\s*x\\s*(positive|positiv)", RegexOption.IGNORE_CASE)
                 .find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            val spam = neg >= 3 && neg > pos
+            val mostlyNegative = html.contains("per lo più recensioni negative", true) ||
+                html.contains("per lo più valutazioni negative", true) ||
+                html.contains("mostly negative reviews", true) ||
+                html.contains("mostly negative ratings", true) ||
+                html.contains("has mostly negative", true)
+            val spam = (neg >= 3 && neg > pos) || (neg >= 1 && mostlyNegative)
             if (!spam) return Verdict(false, null)
             Verdict(true, "CallFilter: $neg negative")
         } catch (_: Throwable) {
