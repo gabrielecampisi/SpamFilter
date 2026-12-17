@@ -58,11 +58,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.spamfilter.app.R
@@ -479,6 +483,13 @@ private fun CallCard(
 ) {
     val hasName = call.name.isNotBlank()
     val numberText = call.number.ifBlank { "Numero privato" }
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val copyNumber = {
+        val toCopy = call.number.ifBlank { numberText }
+        clipboard.setText(AnnotatedString(toCopy))
+        Toast.makeText(ctx, "Numero copiato", Toast.LENGTH_SHORT).show()
+    }
     val flagged = call.outcome == "blocked" || !call.reason.isNullOrBlank() || !spamSource.isNullOrBlank()
     val color = if (flagged) MaterialTheme.colorScheme.error else OutcomeColor(call.outcome)
 
@@ -531,7 +542,10 @@ private fun CallCard(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.pointerInput(call.number) {
+                            detectTapGestures(onLongPress = { copyNumber() })
+                        }
                     )
                     if (hasName) {
                         Text(
@@ -539,7 +553,10 @@ private fun CallCard(
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.pointerInput(call.number) {
+                                detectTapGestures(onLongPress = { copyNumber() })
+                            }
                         )
                     }
                     Spacer(Modifier.height(2.dp))
