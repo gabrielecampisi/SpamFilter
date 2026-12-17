@@ -75,6 +75,7 @@ import com.spamfilter.app.data.ContactUtils
 import com.spamfilter.app.data.Db
 import com.spamfilter.app.data.Prefs
 import com.spamfilter.app.data.Rules
+import com.spamfilter.app.data.SpamRepository
 import com.spamfilter.app.data.Stats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -193,6 +194,19 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
             val current = verify
             if (current != null && current.number == number && current.loading) {
                 verify = current.copy(loading = false, verdict = verdict)
+                if (verdict != null) {
+                    // Segna il numero come spam nel database locale, così l'icona
+                    // si aggiorna e le chiamate future vengono riconosciute.
+                    withContext(Dispatchers.IO) {
+                        val key = Rules.keyFor(number)
+                        if (key != null && key.length >= 5) {
+                            Db.get(ctx).mergeSpam(mapOf(key to verdict.take(80)))
+                            SpamRepository.invalidate()
+                        }
+                    }
+                    localRefresh++
+                    onChanged()
+                }
             }
         }
     }
