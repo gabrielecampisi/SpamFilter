@@ -75,6 +75,10 @@ class Prefs(context: Context) {
         get() = cleanKey(sp.getString("captain_key", "") ?: "")
         set(v) = sp.edit().putString("captain_key", cleanKey(v)).apply()
 
+    var callfilterKey: String
+        get() = cleanKey(sp.getString("callfilter_key", "") ?: "")
+        set(v) = sp.edit().putString("callfilter_key", cleanKey(v)).apply()
+
     var quiettoCount: Int
         get() = sp.getInt("quietto_count", 0)
         set(v) = sp.edit().putInt("quietto_count", v).apply()

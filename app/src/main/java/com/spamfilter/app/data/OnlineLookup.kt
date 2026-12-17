@@ -126,7 +126,7 @@ object OnlineLookup {
                 OnlineService.NUMEROSICURO ->
                     saveVerdict(db, key, shopsicuro(e164), "NumeroSicuro")
                 OnlineService.CALLFILTER ->
-                    saveVerdict(db, key, callfilter(e164), "CallFilter")
+                    saveVerdict(db, key, callfilter(e164, prefs.callfilterKey), "CallFilter")
             }
             if (spamLabel != null) return spamLabel
         }
@@ -291,7 +291,7 @@ object OnlineLookup {
                     )
                 }
                 OnlineService.CALLFILTER -> {
-                    val ok = callfilter(testNumber) != null
+                    val ok = callfilter(testNumber, prefs.callfilterKey) != null
                     ServiceTestResult(
                         svc.title, ok,
                         if (ok) "Servizio raggiungibile" else "Servizio non raggiungibile"
@@ -526,21 +526,46 @@ object OnlineLookup {
      * CallFilter.app: legge la scheda pubblica del numero e considera spam i numeri
      * con almeno 3 valutazioni negative e più negative che positive.
      */
-    private fun callfilter(e164: String): Verdict? {
+    private fun callfilter(e164: String, apiKey: String = ""): Verdict? {
         return try {
             val d = Rules.digits(e164)
             if (d.length < 6) return null
-            val url = "https://callfilter.app/$d"
-            val html = httpGet(url, timeoutMs = 2500) ?: return null
+            val key = apiKey.trim()
+            if (key.isNotEmpty()) {
+                // API ufficiale CallFilter (v1): restituisce blocked, categoria e numero di recensioni.
+                val url = "https://api.callfilter.app/apis/" +
+                    URLEncoder.encode(key, "UTF-8") + "/1/" + URLEncoder.encode(d, "UTF-8")
+                val body = httpGet(url)
+                if (body != null) {
+                    val o = JSONObject(body)
+                    if (o.has("blocked")) {
+                        val blocked = o.optInt("blocked", 0)
+                        if (blocked != 1) return Verdict(false, null)
+                        val cat = o.optInt("cat", 0)
+                        val comments = o.optInt("comments", 0)
+                        val catLabel = when (cat) {
+                            1 -> "Truffa"
+                            2 -> "Pubblicita"
+                            3 -> "Servizi finanziari"
+                            4 -> "Sondaggi"
+                            5 -> "Recupero crediti"
+                            6 -> "Azienda"
+                            7 -> "Negozio"
+                            else -> "Altro"
+                        }
+                        return Verdict(true, "CallFilter: $catLabel ($comments recensioni)")
+                    }
+                }
+            }
+            // Fallback: lettura della scheda pubblica HTML.
+            val html = httpGet("https://callfilter.app/$d", timeoutMs = 2500) ?: return null
             val neg = Regex("(\\d+)\\s*x\\s*(negative|negativ)", RegexOption.IGNORE_CASE)
                 .find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 0
             val pos = Regex("(\\d+)\\s*x\\s*(positive|positiv)", RegexOption.IGNORE_CASE)
                 .find(html)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-            // Considera spam solo con almeno 3 valutazioni negative e più negative che positive.
             val spam = neg >= 3 && neg > pos
             if (!spam) return Verdict(false, null)
-            val label = "CallFilter: $neg negative"
-            Verdict(true, label)
+            Verdict(true, "CallFilter: $neg negative")
         } catch (_: Throwable) {
             null
         }

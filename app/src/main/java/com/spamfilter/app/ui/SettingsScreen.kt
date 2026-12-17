@@ -78,6 +78,7 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
     var twilioSid by remember { mutableStateOf(prefs.twilioSid) }
     var twilioToken by remember { mutableStateOf(prefs.twilioToken) }
     var captainKey by remember { mutableStateOf(prefs.captainKey) }
+    var callfilterKey by remember { mutableStateOf(prefs.callfilterKey) }
     var ignoreContacts by remember { mutableStateOf(prefs.ignoreContacts) }
     var showName by remember { mutableStateOf(prefs.showContactName) }
     var notify by remember { mutableStateOf(prefs.notifyBlocked) }
@@ -446,6 +447,16 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                         "Crea un account CaptainVerify",
                         "https://dashboard.captainverify.com/register.html"
                     )
+                    Spacer(Modifier.height(4.dp))
+                    SecretField(
+                        label = "API key CallFilter (facoltativa)",
+                        value = callfilterKey,
+                        onChange = { callfilterKey = it }
+                    )
+                    ExternalLink(
+                        "Documentazione API CallFilter",
+                        "https://api.callfilter.app/apis-readme.html"
+                    )
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = {
@@ -455,12 +466,14 @@ fun SettingsScreen(refresh: Int, onChanged: () -> Unit, onOpenWizard: () -> Unit
                             prefs.twilioSid = twilioSid
                             prefs.twilioToken = twilioToken
                             prefs.captainKey = captainKey
+                            prefs.callfilterKey = callfilterKey
                             quiettoKey = prefs.quiettoKey
                             phoneblockToken = prefs.phoneblockToken
                             ipqsKey = prefs.ipqsKey
                             twilioSid = prefs.twilioSid
                             twilioToken = prefs.twilioToken
                             captainKey = prefs.captainKey
+                            callfilterKey = prefs.callfilterKey
                             Toast.makeText(ctx, "Servizi online salvati", Toast.LENGTH_SHORT).show()
                             onChanged()
                         },
