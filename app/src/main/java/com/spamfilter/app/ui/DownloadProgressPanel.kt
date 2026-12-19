@@ -12,7 +12,7 @@ import java.util.Locale
 @Composable
 fun DownloadProgressPanel(onlyArchives: Boolean = false) {
     val transfers by DownloadMonitor.state.collectAsState()
-    val items = transfers.values.filter { !onlyArchives || it.id.startsWith("cf_") }
+    val items = transfers.values.filter { (!onlyArchives || it.id.startsWith("cf_")) && it.phase != DownloadPhase.COMPLETE }
     if (items.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items.forEach { item ->

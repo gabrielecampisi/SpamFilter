@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.3 — 2026-12-19
+- Download: la riga del file sparisce quando il download è completato.
+
 ## 1.2 — 2026-12-19
 - Download: la barra di avanzamento sparisce quando un file è completato.
 - Chiamate: il suggerimento sul prefisso si può chiudere e resta chiuso.
