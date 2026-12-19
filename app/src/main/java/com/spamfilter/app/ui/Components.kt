@@ -3,6 +3,8 @@ package com.spamfilter.app.ui
 import android.content.Context
 import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.compose.ui.res.stringResource
+import com.spamfilter.app.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,7 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,7 +133,7 @@ fun SettingSwitch(
         }
         if (info != null) {
             IconButton(onClick = { showInfo = true }, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Filled.Info, contentDescription = "Informazioni", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Filled.Info, contentDescription = stringResource(R.string.ui_informazioni), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
             }
         }
         Switch(checked = checked, onCheckedChange = null)
@@ -142,7 +143,7 @@ fun SettingSwitch(
             onDismissRequest = { showInfo = false },
             title = { Text(title) },
             text = { Text(info, fontSize = 14.sp) },
-            confirmButton = { TextButton(onClick = { showInfo = false }) { Text("Chiudi") } }
+            confirmButton = { TextButton(onClick = { showInfo = false }) { Text(stringResource(R.string.ui_chiudi)) } }
         )
     }
 }
@@ -270,7 +271,7 @@ fun SecretField(
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             TextButton(onClick = { visible = !visible }) {
-                Text(if (visible) "Nascondi" else "Mostra", fontSize = 11.sp)
+                Text(if (visible) stringResource(R.string.ui_nascondi) else stringResource(R.string.ui_mostra), fontSize = 11.sp)
             }
         },
         shape = RoundedCornerShape(12.dp),
@@ -291,7 +292,7 @@ fun ExternalLink(
             .clip(RoundedCornerShape(8.dp))
             .clickable(role = Role.Button) {
                 runCatching { uriHandler.openUri(url) }.onFailure {
-                    Toast.makeText(ctx, "Impossibile aprire il link", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, ctx.getString(R.string.ui_impossibile_aprire_il_link), Toast.LENGTH_SHORT).show()
                 }
             }
             .padding(vertical = 4.dp),
@@ -342,30 +343,35 @@ fun ContactRow(
 @Composable
 fun OutcomeColor(outcome: String): Color = when (outcome) {
     "blocked" -> MaterialTheme.colorScheme.error
+    "silenced" -> BrandAmber
     "missed" -> BrandAmber
+    "outgoing" -> MaterialTheme.colorScheme.secondary
     else -> MaterialTheme.colorScheme.primary
 }
 
-fun outcomeLabel(outcome: String): String = when (outcome) {
-    "blocked" -> "Rifiutata"
-    "answered" -> "Accettata"
-    "incoming" -> "In arrivo"
-    "outgoing" -> "In uscita"
-    "missed" -> "Non risposta"
-    else -> "Sconosciuta"
+fun outcomeLabel(context: Context, outcome: String): String = when (outcome) {
+    "blocked" -> context.getString(R.string.ui_rifiutata)
+    "silenced" -> context.getString(R.string.ui_silenziata)
+    "allowed" -> context.getString(R.string.ui_consentita)
+    "answered" -> context.getString(R.string.ui_risposta)
+    "missed" -> context.getString(R.string.ui_persa)
+    "incoming" -> context.getString(R.string.ui_in_arrivo)
+    "outgoing" -> context.getString(R.string.ui_in_uscita)
+    "unknown" -> context.getString(R.string.ui_esito_non_disponibile)
+    else -> context.getString(R.string.ui_sconosciuta)
 }
 
 fun formatCount(value: Int): String = NumberFormat.getIntegerInstance(Locale.ITALY).format(value)
 
-fun formatDate(ts: Long): String {
+fun formatDate(context: Context, ts: Long): String {
     val now = Calendar.getInstance()
     val date = Calendar.getInstance().apply { timeInMillis = ts }
     val time = SimpleDateFormat("HH:mm", Locale.ITALIAN).format(Date(ts))
     val sameYear = now.get(Calendar.YEAR) == date.get(Calendar.YEAR)
     val dayDiff = now.get(Calendar.DAY_OF_YEAR) - date.get(Calendar.DAY_OF_YEAR)
     return when {
-        sameYear && dayDiff == 0 -> "Oggi $time"
-        sameYear && dayDiff == 1 -> "Ieri $time"
+        sameYear && dayDiff == 0 -> context.getString(R.string.ui_oggi_time, time)
+        sameYear && dayDiff == 1 -> context.getString(R.string.ui_ieri_time, time)
         sameYear -> SimpleDateFormat("dd/MM HH:mm", Locale.ITALIAN).format(Date(ts))
         else -> SimpleDateFormat("dd/MM/yy HH:mm", Locale.ITALIAN).format(Date(ts))
     }

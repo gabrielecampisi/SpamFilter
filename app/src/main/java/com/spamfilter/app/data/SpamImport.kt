@@ -1,92 +1,175 @@
 package com.spamfilter.app.data
+import com.spamfilter.app.domain.PhoneNumberNormalizer
 
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Riepilogo mostrato prima di confermare un'importazione. */
+data class ImportPreview(
+    val totalRows: Int,
+    val validEntries: Map<String, String>,
+    val invalidRows: Int,
+    val duplicates: Int,
+    val conflicts: List<ImportConflict>,
+    val detectedFormat: String,
+    val truncated: Boolean = false
+) {
+    val validCount: Int get() = validEntries.size
+}
+
+data class ImportConflict(
+    val number: String,
+    val label: String,
+    val list: String
+)
+
 /**
- * Importa numeri spam da file di testo/CSV o JSON.
- *
- * Formati supportati:
- *  - testo/CSV: una voce per riga, `numero,etichetta` (separatori `,`, `;` o tab);
- *  - JSON: array di stringhe, array di oggetti (`number`/`phone` + `label`/`name`)
- *    oppure oggetto `{ "numero": "etichetta" }`.
- *
- * Le chiavi vengono normalizzate con [Rules.keyFor], lo stesso schema usato
- * dal database locale e dai feed automatici.
+ * Importa numeri spam da CSV, TXT, JSON e VCF.
+ * Limite dimensione: 5 MB. Limite righe: 200.000.
+ * Non importa sequenze numeriche arbitrarie da testo libero non strutturato.
  */
 object SpamImport {
     private const val DEFAULT_LABEL = "Importato"
     private const val MAX_LABEL = 80
+    const val MAX_BYTES = 5 * 1024 * 1024
+    const val MAX_ROWS = 200_000
 
-    fun parse(text: String): Map<String, String> {
+    fun parse(text: String): Map<String, String> = preview(text).validEntries
+
+    /**
+     * Analizza il testo e restituisce il riepilogo.
+     * @param blackRules numeri già in lista nera (per rilevare duplicati)
+     * @param whiteRules numeri in lista bianca (per rilevare conflitti)
+     */
+    fun preview(
+        text: String,
+        blackRules: Set<String> = emptySet(),
+        whiteRules: Set<String> = emptySet()
+    ): ImportPreview {
         val clean = text.removePrefix("\uFEFF").trim()
-        if (clean.isEmpty()) return emptyMap()
-        val out = LinkedHashMap<String, String>()
-        val looksJson = clean.startsWith("[") || clean.startsWith("{")
-        if (looksJson) {
-            val parsed = try {
-                parseJson(clean, out)
-            } catch (_: Throwable) {
-                false
-            }
-            if (parsed) return out
-            out.clear()
-        }
-        parseLines(clean, out)
-        return out
-    }
+        if (clean.isEmpty()) return ImportPreview(0, emptyMap(), 0, 0, emptyList(), "vuoto")
+        val truncatedBytes = text.toByteArray(Charsets.UTF_8).size > MAX_BYTES
+        val limited = if (truncatedBytes) {
+            // Taglio sicuro a circa 5 MB.
+            val maxChars = MAX_BYTES / 2
+            clean.take(maxChars)
+        } else clean
 
-    private fun parseJson(text: String, out: MutableMap<String, String>): Boolean {
-        val trimmed = text.trim()
-        if (trimmed.startsWith("[")) {
-            val arr = JSONArray(trimmed)
-            for (i in 0 until arr.length()) {
-                when (val item = arr.opt(i)) {
-                    is String -> add(out, item, "")
-                    is JSONObject -> {
-                        val num = firstString(item, "number", "phone", "numero", "key", "msisdn")
-                        val label = firstString(item, "label", "name", "etichetta", "category", "type", "reason")
-                        if (num != null) add(out, num, label ?: "")
+        val out = LinkedHashMap<String, String>()
+        val conflicts = ArrayList<ImportConflict>()
+        var totalRows = 0
+        var invalid = 0
+        var duplicates = 0
+        var truncatedRows = false
+
+        fun add(rawNumber: String, rawLabel: String, countRow: Boolean = true) {
+            if (countRow) totalRows++
+            val key = PhoneNumberNormalizer.canonicalKey(rawNumber)
+            if (key == null || key.length < 5) {
+                invalid++
+                return
+            }
+            val label = rawLabel.trim().ifEmpty { DEFAULT_LABEL }.take(MAX_LABEL)
+            if (out.containsKey(key)) {
+                duplicates++
+                return
+            }
+            if (key in whiteRules) {
+                conflicts.add(ImportConflict(key, label, "bianca"))
+                return
+            }
+            out[key] = label
+        }
+
+        val format: String
+        when {
+            limited.startsWith("[") || limited.startsWith("{") -> {
+                format = "JSON"
+                if (!parseJson(limited, out) { n, l -> add(n, l) }) invalid++
+            }
+            limited.contains("BEGIN:VCARD", ignoreCase = true) -> {
+                format = "VCF"
+                for (line in limited.lineSequence()) {
+                    val t = line.trim()
+                    if (t.startsWith("TEL", ignoreCase = true)) {
+                        val value = t.substringAfter(':', "").trim()
+                        if (value.isEmpty()) invalid++ else add(value, "Importato VCF")
                     }
                 }
             }
-            return true
-        }
-        val obj = JSONObject(trimmed)
-        // Alcuni export incapsulano l'elenco in un campo array.
-        for (field in listOf("data", "items", "numbers", "entries", "results")) {
-            val arr = obj.optJSONArray(field)
-            if (arr != null) {
-                parseJsonArray(arr, out)
-                return true
+            else -> {
+                format = "CSV/TXT"
+                val rows = CsvParser.parse(limited, maxRows = MAX_ROWS)
+                if (rows.size >= MAX_ROWS) truncatedRows = true
+                for (row in rows) {
+                    val first = row.firstOrNull()?.trim().orEmpty()
+                    if (first.isEmpty() || first.startsWith("#") || first.startsWith("//")) continue
+                    // Salta intestazioni tipo "numero,etichetta".
+                    if (first.none { it.isDigit() } && !first.startsWith("+")) continue
+                    val label = row.drop(1).joinToString(",").trim()
+                    add(first, label)
+                }
             }
         }
-        // Oggetto mappa numero -> etichetta.
-        val keys = obj.keys()
-        var found = false
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val v = obj.opt(k)
-            val label = when (v) {
-                is String -> v
-                is JSONObject -> firstString(v, "label", "name", "etichetta", "category", "type") ?: ""
-                null, JSONObject.NULL -> ""
-                else -> v.toString()
-            }
-            if (add(out, k, label)) found = true
-        }
-        return found
+        return ImportPreview(
+            totalRows = if (totalRows == 0) invalid + out.size + duplicates else totalRows,
+            validEntries = out,
+            invalidRows = invalid,
+            duplicates = duplicates,
+            conflicts = conflicts,
+            detectedFormat = format,
+            truncated = truncatedBytes || truncatedRows
+        )
     }
 
-    private fun parseJsonArray(arr: JSONArray, out: MutableMap<String, String>) {
+    private fun parseJson(text: String, out: Map<String, String>, add: (String, String) -> Unit): Boolean {
+        return try {
+            val trimmed = text.trim()
+            if (trimmed.startsWith("[")) {
+                parseJsonArray(JSONArray(trimmed), add)
+                true
+            } else {
+                val obj = JSONObject(trimmed)
+                var handled = false
+                for (field in listOf("data", "items", "numbers", "entries", "results")) {
+                    val arr = obj.optJSONArray(field)
+                    if (arr != null) {
+                        parseJsonArray(arr, add)
+                        handled = true
+                        break
+                    }
+                }
+                if (!handled) {
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = obj.opt(k)
+                        val label = when (v) {
+                            is String -> v
+                            is JSONObject -> firstString(v, "label", "name", "etichetta", "category", "type") ?: ""
+                            null, JSONObject.NULL -> ""
+                            else -> v.toString()
+                        }
+                        add(k, label)
+                    }
+                }
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun parseJsonArray(arr: JSONArray, add: (String, String) -> Unit) {
         for (i in 0 until arr.length()) {
             when (val item = arr.opt(i)) {
-                is String -> add(out, item, "")
+                is String -> add(item, "")
                 is JSONObject -> {
                     val num = firstString(item, "number", "phone", "numero", "key", "msisdn")
                     val label = firstString(item, "label", "name", "etichetta", "category", "type", "reason")
-                    if (num != null) add(out, num, label ?: "")
+                    if (num != null) add(num, label ?: "") else add("", "")
                 }
+                else -> add("", "")
             }
         }
     }
@@ -99,64 +182,5 @@ object SpamImport {
             }
         }
         return null
-    }
-
-    private fun parseLines(text: String, out: MutableMap<String, String>) {
-        for (raw in text.lineSequence()) {
-            val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("#") || line.startsWith("//")) continue
-            val parts = splitLine(line)
-            val rawNumber = parts.firstOrNull()?.trim().orEmpty()
-            if (rawNumber.isEmpty()) continue
-            // Salta intestazioni CSV tipo "numero,etichetta".
-            if (rawNumber.none { it.isDigit() }) continue
-            val label = parts.drop(1).joinToString(",").trim()
-            add(out, rawNumber, label)
-        }
-    }
-
-    /** Divide una riga CSV rispettando le virgolette, oppure usa spazi/tab. */
-    private fun splitLine(line: String): List<String> {
-        val hasDelimiter = line.any { it == ',' || it == ';' || it == '\t' }
-        if (!hasDelimiter) {
-            val idx = line.indexOfFirst { it.isWhitespace() }
-            return if (idx < 0) listOf(line) else listOf(line.substring(0, idx), line.substring(idx + 1))
-        }
-        val delimiter = when {
-            line.contains('\t') -> '\t'
-            line.contains(';') -> ';'
-            else -> ','
-        }
-        val fields = ArrayList<String>()
-        val cur = StringBuilder()
-        var inQuotes = false
-        var i = 0
-        while (i < line.length) {
-            val ch = line[i]
-            if (ch == '"') {
-                if (inQuotes && i + 1 < line.length && line[i + 1] == '"') {
-                    cur.append('"')
-                    i++
-                } else {
-                    inQuotes = !inQuotes
-                }
-            } else if (ch == delimiter && !inQuotes) {
-                fields.add(cur.toString())
-                cur.clear()
-            } else {
-                cur.append(ch)
-            }
-            i++
-        }
-        fields.add(cur.toString())
-        return fields
-    }
-
-    private fun add(out: MutableMap<String, String>, rawNumber: String, rawLabel: String): Boolean {
-        val key = Rules.keyFor(rawNumber) ?: return false
-        if (key.length < 5) return false
-        val label = rawLabel.trim().ifEmpty { DEFAULT_LABEL }.take(MAX_LABEL)
-        if (!out.containsKey(key)) out[key] = label
-        return true
     }
 }

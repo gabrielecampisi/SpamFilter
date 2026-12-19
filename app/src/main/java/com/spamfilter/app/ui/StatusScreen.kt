@@ -1,6 +1,8 @@
 package com.spamfilter.app.ui
 
+import android.Manifest
 import android.app.role.RoleManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,11 +32,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -48,16 +52,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.spamfilter.app.worker.SyncScheduler
+import com.spamfilter.app.worker.SyncWorker
 import com.spamfilter.app.R
+import androidx.compose.ui.res.stringResource
 import com.spamfilter.app.data.Db
 import com.spamfilter.app.data.Prefs
+import com.spamfilter.app.domain.ProtectionProfile
+import com.spamfilter.app.domain.ProtectionState
+import com.spamfilter.app.domain.ProtectionStateEvaluator
+import com.spamfilter.app.domain.ProtectionStatus
 import com.spamfilter.app.data.SpamRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -65,19 +82,61 @@ import kotlinx.coroutines.withContext
 fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
+    val statusViewModel: StatusViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val statusState by statusViewModel.state.collectAsState()
     val roleManager = remember { ctx.getSystemService(RoleManager::class.java) }
-    var active by remember { mutableStateOf(roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) }
+    var hasRole by remember { mutableStateOf(roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)) }
     var busy by remember { mutableStateOf(false) }
-    var count by remember { mutableIntStateOf(prefs.dbCount) }
+    var dbCount by remember { mutableIntStateOf(prefs.dbCount) }
+    var offlineCount by remember { mutableIntStateOf(0) }
     var updated by remember { mutableStateOf(prefs.dbUpdatedAt) }
     var pauseUntil by remember { mutableLongStateOf(prefs.pauseUntil) }
+    var expectingUntil by remember { mutableLongStateOf(prefs.expectingUntil) }
     var message by remember { mutableStateOf("") }
     var syncOk by remember { mutableStateOf<Boolean?>(null) }
     var daily by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var topNumbers by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
     var reasons by remember { mutableStateOf<List<Pair<String, Int>>>(emptyList()) }
+    var smsSuspicious by remember { mutableIntStateOf(0) }
     var showPauseOptions by remember { mutableStateOf(false) }
+    var localRefresh by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+
+    fun reload() {
+        hasRole = roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        pauseUntil = prefs.pauseUntil
+        expectingUntil = prefs.expectingUntil
+        updated = prefs.dbUpdatedAt
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                reload()
+                localRefresh++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(pauseUntil) {
+        val remaining = pauseUntil - System.currentTimeMillis()
+        if (remaining > 0) {
+            delay(remaining + 300)
+            reload()
+            localRefresh++
+        }
+    }
+    LaunchedEffect(expectingUntil) {
+        val remaining = expectingUntil - System.currentTimeMillis()
+        if (remaining > 0) {
+            delay(remaining + 300)
+            reload()
+            localRefresh++
+        }
+    }
 
     fun pauseFor(hours: Int) {
         val newUntil = System.currentTimeMillis() + hours * 3600_000L
@@ -90,43 +149,92 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
     val roleLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        active = roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
+        reload()
+        localRefresh++
         onChanged()
     }
 
-    LaunchedEffect(refresh) {
-        active = roleManager.isRoleHeld(RoleManager.ROLE_CALL_SCREENING)
-        pauseUntil = prefs.pauseUntil
-        count = prefs.dbCount
-        updated = prefs.dbUpdatedAt
-        val loaded = withContext(Dispatchers.IO) {
-            val db = Db.get(ctx)
-            Triple(
-                db.dailyBlockedCounts(7),
-                db.topBlockedNumbers(5),
-                db.statsByReason(System.currentTimeMillis() - 30L * 24 * 3600 * 1000)
-            )
+    LaunchedEffect(busy) {
+        if (!busy) return@LaunchedEffect
+        while (busy) {
+            val infos = withContext(Dispatchers.IO) {
+                runCatching {
+                    WorkManager.getInstance(ctx).getWorkInfosForUniqueWork(SyncScheduler.MANUAL_NAME).get()
+                }.getOrNull().orEmpty()
+            }
+            val info = infos.maxByOrNull { it.runAttemptCount }
+            if (info == null) {
+                delay(600)
+                continue
+            }
+            val progress = info.progress.getString(SyncWorker.KEY_PROGRESS)
+            if (!progress.isNullOrBlank()) message = progress
+            if (info.state.isFinished) {
+                busy = false
+                updated = prefs.dbUpdatedAt
+                dbCount = prefs.dbCount
+                when (info.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        syncOk = true
+                        message = ctx.getString(R.string.wiz_db_updated, formatCount(dbCount), updated)
+                        localRefresh++
+                        onChanged()
+                    }
+                    WorkInfo.State.CANCELLED -> {
+                        syncOk = false
+                        message = ctx.getString(R.string.ui_aggiornamento_annullato_i_dati_esistenti_non_son)
+                    }
+                    else -> {
+                        syncOk = false
+                        message = ctx.getString(R.string.ui_aggiornamento_non_riuscito_o_parziale_riprova_pi)
+                    }
+                }
+            } else {
+                delay(500)
+            }
         }
-        daily = loaded.first
-        topNumbers = loaded.second
-        reasons = loaded.third
     }
 
+    LaunchedEffect(refresh, localRefresh) {
+        reload()
+        statusViewModel.load(ctx)
+    }
+    LaunchedEffect(statusState) {
+        dbCount = statusState.dbCount
+        offlineCount = statusState.offlineCount
+        smsSuspicious = statusState.smsSuspicious
+        daily = statusState.daily
+        topNumbers = statusState.topNumbers
+        reasons = statusState.reasons
+    }
+
+    val hasContacts = hasPermission(ctx, Manifest.permission.READ_CONTACTS)
+    val hasNotifications = Build.VERSION.SDK_INT < 33 ||
+        hasPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+    val input = remember(
+        refresh, localRefresh, hasRole, hasContacts, hasNotifications, dbCount,
+        pauseUntil, expectingUntil, prefs.protectionEnabled, prefs.monitorOnly,
+        prefs.onlineLookup
+    ) {
+        ProtectionStateEvaluator.screenInput(
+            prefs = prefs,
+            hasRole = hasRole,
+            hasContactsPermission = hasContacts,
+            hasNotificationPermission = hasNotifications,
+            dbCount = dbCount,
+            enabledServices = prefs.serviceOrder.count { prefs.isServiceEnabled(it) }
+        )
+    }
+    val state: ProtectionState = ProtectionStateEvaluator.evaluate(input, System.currentTimeMillis())
     val paused = pauseUntil > System.currentTimeMillis()
-    val statusColor = when {
-        paused -> Color(0xFFFBBF24)
-        active -> BrandGreenLight
-        else -> Color(0xFFF87171)
-    }
-    val statusTitle = when {
-        paused -> "Protezione in pausa"
-        active -> "Protezione attiva"
-        else -> "Protezione non attiva"
-    }
-    val statusDesc = when {
-        paused -> "Le chiamate non vengono filtrate fino alla riattivazione."
-        active -> "SpamFilter è l'app di filtro chiamate predefinita."
-        else -> "Imposta SpamFilter come app di filtro chiamate predefinita."
+    val expectActive = expectingUntil > System.currentTimeMillis()
+
+    val statusColor = when (state.status) {
+        ProtectionStatus.ACTIVE -> BrandGreenLight
+        ProtectionStatus.PAUSED, ProtectionStatus.PARTIAL, ProtectionStatus.ONLINE_ISSUES,
+        ProtectionStatus.DATABASE_UNAVAILABLE -> Color(0xFFFBBF24)
+        ProtectionStatus.DISABLED -> Color(0xFFCBD5E1)
+        ProtectionStatus.ROLE_MISSING, ProtectionStatus.PERMISSIONS_MISSING -> Color(0xFFF87171)
     }
 
     LazyColumn(
@@ -135,8 +243,6 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            val activeServices = prefs.serviceOrder.count { prefs.isServiceEnabled(it) }
-            val onlineActive = prefs.onlineLookup && activeServices > 0
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -166,92 +272,116 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                statusTitle,
+                                state.title,
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                statusDesc,
-                                color = Color.White.copy(alpha = 0.72f),
+                                state.description,
+                                color = Color.White.copy(alpha = 0.75f),
                                 fontSize = 12.sp,
                                 lineHeight = 16.sp
                             )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (onlineActive) BrandGreenLight else Color(0xFF94A3B8))
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            when {
-                                !prefs.onlineLookup -> "Controllo online disattivato"
-                                activeServices == 0 -> "Controllo online: nessun servizio attivo"
-                                else -> "Controllo online: $activeServices servizi attivi"
-                            },
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    Text(
+                        stringResource(R.string.settings_test_profile, ProtectionProfile.fromId(prefs.profile).title),
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                     if (paused) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            "In pausa fino alle ${formatTime(pauseUntil)}",
+                            stringResource(R.string.status_paused_until, formatTime(pauseUntil)),
                             color = Color(0xFFFBBF24),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-                    Spacer(Modifier.height(14.dp))
-                    if (!active) {
-                        Button(
-                            onClick = {
-                                try {
-                                    roleLauncher.launch(
-                                        roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
-                                    )
-                                } catch (t: Throwable) {
-                                    Toast.makeText(
-                                        ctx,
-                                        "Ruolo non disponibile: ${t.message}",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = statusColor,
-                                contentColor = BrandNavy
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("Attiva protezione", fontWeight = FontWeight.SemiBold) }
-                    } else {
-                        Button(
-                            onClick = {
-                                if (paused) {
-                                    prefs.pauseUntil = 0L
-                                    pauseUntil = 0L
-                                    onChanged()
-                                } else {
-                                    showPauseOptions = true
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (paused) statusColor else Color.White.copy(alpha = 0.14f),
-                                contentColor = if (paused) BrandNavy else Color.White
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                    if (expectActive) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(R.string.status_expecting_until, formatTime(expectingUntil)),
+                            color = BrandGreenLight,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (state.warnings.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        state.warnings.forEach { warning ->
                             Text(
-                                if (paused) "Riattiva protezione" else "Metti in pausa",
-                                fontWeight = FontWeight.SemiBold
+                                "• $warning",
+                                color = Color(0xFFFDE68A),
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
                             )
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    when (state.status) {
+                        ProtectionStatus.ROLE_MISSING -> {
+                            Button(
+                                onClick = {
+                                    try {
+                                        roleLauncher.launch(
+                                            roleManager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+                                        )
+                                    } catch (t: Throwable) {
+                                        Toast.makeText(ctx, ctx.getString(R.string.wiz_role_error, t.message), Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = statusColor,
+                                    contentColor = BrandNavy
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.ui_assegna_ruolo_filtro_chiamate), fontWeight = FontWeight.SemiBold) }
+                        }
+                        ProtectionStatus.DISABLED -> {
+                            Button(
+                                onClick = {
+                                    prefs.protectionEnabled = true
+                                    prefs.markCustom()
+                                    reload()
+                                    localRefresh++
+                                    onChanged()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = BrandGreenLight,
+                                    contentColor = BrandNavy
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(stringResource(R.string.ui_attiva_protezione), fontWeight = FontWeight.SemiBold) }
+                        }
+                        else -> {
+                            Button(
+                                onClick = {
+                                    if (paused) {
+                                        prefs.pauseUntil = 0L
+                                        pauseUntil = 0L
+                                        reload()
+                                        localRefresh++
+                                        onChanged()
+                                    } else {
+                                        showPauseOptions = true
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (paused) statusColor else Color.White.copy(alpha = 0.14f),
+                                    contentColor = if (paused) BrandNavy else Color.White
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    if (paused) stringResource(R.string.home_resume) else stringResource(R.string.ui_metti_in_pausa),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -261,37 +391,23 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
         item {
             AppCard {
                 Column {
-                    CardTitle("Database spam")
+                    CardTitle(stringResource(R.string.home_db))
                     Spacer(Modifier.height(8.dp))
-                    InfoRow("Numeri nel database", formatCount(count))
-                    InfoRow("Ultimo aggiornamento", updated.ifEmpty { "Mai" })
-                    InfoRow("Aggiornamento automatico", "ogni ${prefs.syncHours} ore")
+                    InfoRow(stringResource(R.string.ui_numeri_nel_database), formatCount(dbCount))
+                    if (offlineCount > 0) {
+                        InfoRow(stringResource(R.string.ui_numeri_archivio_callfilter), formatCount(offlineCount))
+                    }
+                    InfoRow(stringResource(R.string.ui_ultimo_aggiornamento), updated.ifEmpty { stringResource(R.string.ui_mai) })
+                    InfoRow(stringResource(R.string.ui_aggiornamento_automatico), stringResource(R.string.status_every_hours, prefs.syncHours))
                     Spacer(Modifier.height(12.dp))
                     Button(
                         enabled = !busy,
                         onClick = {
-                            scope.launch {
-                                busy = true
-                                syncOk = null
-                                message = "Aggiornamento in corso..."
-                                val res = SpamRepository.sync(ctx, prefs.dbUrl)
-                                busy = false
-                                res.onSuccess { r ->
-                                    prefs.dbCount = r.count
-                                    prefs.dbUpdatedAt = r.date
-                                    count = r.count
-                                    updated = r.date
-                                    syncOk = true
-                                    message = buildString {
-                                        append("Database aggiornato: ${formatCount(r.count)} numeri")
-                                        if (r.sources > 0) append(" da ${r.sources} fonti")
-                                    }
-                                    onChanged()
-                                }.onFailure { e ->
-                                    syncOk = false
-                                    message = "Errore: ${e.message ?: "sconosciuto"}"
-                                }
-                            }
+                            if (busy) return@Button
+                            busy = true
+                            syncOk = null
+                            message = ctx.getString(R.string.ui_aggiornamento_in_corso)
+                            SyncScheduler.enqueueNow(ctx)
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -302,13 +418,21 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text("Aggiornamento...")
+                            Text(stringResource(R.string.ui_aggiornamento))
                         } else {
                             Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Aggiorna database")
+                            Text(stringResource(R.string.ui_aggiorna_database))
                         }
                     }
+                    if (busy) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { SyncScheduler.cancelNow(ctx) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(stringResource(R.string.ui_annulla_aggiornamento)) }
+                    }
+                    DownloadProgressPanel()
                     if (message.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -328,17 +452,30 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
         item {
             AppCard {
                 Column {
+                    CardTitle(stringResource(R.string.stats_sms), trailing = { StatusPill("$smsSuspicious", BrandAmber) })
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        stringResource(R.string.ui_gli_sms_sospetti_vengono_solo_segnalati_spamfilt),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+
+        item {
+            AppCard {
+                Column {
                     val weekTotal = daily.sumOf { it.second }
                     CardTitle(
-                        "Blocchi ultimi 7 giorni",
-                        trailing = {
-                            StatusPill("$weekTotal totali", MaterialTheme.colorScheme.primary)
-                        }
+                        stringResource(R.string.ui_blocchi_ultimi_7_giorni),
+                        trailing = { StatusPill(stringResource(R.string.status_week_total, weekTotal), MaterialTheme.colorScheme.primary) }
                     )
                     Spacer(Modifier.height(12.dp))
                     if (daily.isEmpty() || daily.all { it.second == 0 }) {
                         Text(
-                            "Nessun blocco negli ultimi 7 giorni",
+                            stringResource(R.string.ui_nessun_blocco_negli_ultimi_7_giorni),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 13.sp
                         )
@@ -401,14 +538,10 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
         item {
             AppCard {
                 Column {
-                    CardTitle("Numeri più bloccati")
+                    CardTitle(stringResource(R.string.stats_top))
                     Spacer(Modifier.height(8.dp))
                     if (topNumbers.isEmpty()) {
-                        Text(
-                            "Nessun dato",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        )
+                        Text(stringResource(R.string.ui_nessun_dato), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     } else {
                         topNumbers.forEachIndexed { i, (num, cnt) ->
                             Row(
@@ -442,7 +575,7 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                StatusPill("$cnt volte", MaterialTheme.colorScheme.error)
+                                StatusPill(stringResource(R.string.status_times, cnt), MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -453,20 +586,14 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
         item {
             AppCard {
                 Column {
-                    CardTitle("Motivi di blocco (30 giorni)")
+                    CardTitle(stringResource(R.string.ui_motivi_di_blocco_30_giorni))
                     Spacer(Modifier.height(8.dp))
                     if (reasons.isEmpty()) {
-                        Text(
-                            "Nessun dato",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        )
+                        Text(stringResource(R.string.ui_nessun_dato), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     } else {
                         val maxReason = (reasons.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
                         reasons.forEach { (reason, cnt) ->
-                            Column(
-                                Modifier.fillMaxWidth().padding(vertical = 5.dp)
-                            ) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         reason,
@@ -476,11 +603,7 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        cnt.toString(),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp
-                                    )
+                                    Text(cnt.toString(), fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 LinearProgressIndicator(
@@ -505,34 +628,24 @@ fun StatusScreen(refresh: Int, onChanged: () -> Unit) {
     if (showPauseOptions) {
         AlertDialog(
             onDismissRequest = { showPauseOptions = false },
-            title = { Text("Mettere in pausa la protezione?") },
+            title = { Text(stringResource(R.string.ui_mettere_in_pausa_la_protezione)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        "Durante la pausa le chiamate non vengono filtrate. Scegli la durata:",
+                        stringResource(R.string.ui_durante_la_pausa_le_chiamate_non_vengono_filtrat),
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    TextButton(
-                        onClick = { pauseFor(1) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("1 ora") }
-                    TextButton(
-                        onClick = { pauseFor(4) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("4 ore") }
-                    TextButton(
-                        onClick = { pauseFor(8) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("8 ore") }
-                    TextButton(
-                        onClick = { pauseFor(24) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("24 ore") }
+                    listOf(1 to stringResource(R.string.ui_1_ora), 4 to "4 ore", 8 to "8 ore", 24 to "24 ore").forEach { (h, label) ->
+                        TextButton(
+                            onClick = { pauseFor(h) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(label) }
+                    }
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showPauseOptions = false }) { Text("Annulla") }
+                TextButton(onClick = { showPauseOptions = false }) { Text(stringResource(R.string.ui_annulla)) }
             }
         )
     }

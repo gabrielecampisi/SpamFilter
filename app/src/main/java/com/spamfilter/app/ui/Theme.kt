@@ -7,11 +7,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val BrandGreen = Color(0xFF0E9F6E)
+val BrandGreen = Color(0xFF087451)
 val BrandGreenLight = Color(0xFF34D399)
-val BrandNavy = Color(0xFF1A2E47)
+val BrandNavy = Color(0xFF14263D)
 val BrandRed = Color(0xFFDC2626)
-val BrandAmber = Color(0xFFD97706)
+val BrandAmber = Color(0xFFB45309)
 
 private val LightColors = lightColorScheme(
     primary = BrandGreen,
@@ -67,13 +67,26 @@ private val DarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFEE2E2)
 )
 
+private val AmoledColors = DarkColors.copy(
+    background = Color(0xFF000000),
+    surface = Color(0xFF0A0A0A),
+    surfaceVariant = Color(0xFF171717),
+    outlineVariant = Color(0xFF262626),
+    primaryContainer = Color(0xFF043D2C)
+)
+
 @Composable
 fun SpamFilterTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    amoled: Boolean = false,
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = when {
+            amoled -> AmoledColors
+            darkTheme -> DarkColors
+            else -> LightColors
+        },
         content = content
     )
 }

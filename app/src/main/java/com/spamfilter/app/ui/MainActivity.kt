@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -29,13 +29,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,50 +49,98 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spamfilter.app.R
 import com.spamfilter.app.data.Prefs
 
 class MainActivity : ComponentActivity() {
+    private val openSection = mutableStateOf(-1)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOpenSection(intent)
+    }
+
+    private fun handleOpenSection(intent: android.content.Intent?) {
+        val sec = intent?.getIntExtra(EXTRA_OPEN_SECTION, -1) ?: -1
+        if (sec >= 0) {
+            openSection.value = sec
+            intent?.removeExtra(EXTRA_OPEN_SECTION)
+        }
+    }
+
+    companion object {
+        const val EXTRA_OPEN_SECTION = "open_section"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
+        handleOpenSection(intent)
         setContent {
-            SpamFilterTheme {
-                MainScreen()
+            val prefs = remember { Prefs(this) }
+            var themeMode by remember { mutableStateOf(prefs.themeMode) }
+            DisposableEffect(Unit) {
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == "theme_mode") themeMode = prefs.themeMode
+                }
+                val sp = getSharedPreferences("settings", MODE_PRIVATE)
+                sp.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            val dark = when (themeMode) {
+                "light" -> false
+                "dark", "amoled" -> true
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            SpamFilterTheme(darkTheme = dark, amoled = themeMode == "amoled") {
+                MainScreen(openSection)
             }
         }
     }
 }
 
-private data class AppTab(val label: String, val title: String, val icon: ImageVector)
-
-private val appTabs = listOf(
-    AppTab("Chiamate", "Chiamate", Icons.Filled.Call),
-    AppTab("Stato", "Stato protezione", Icons.Filled.CheckCircle),
-    AppTab("Nera", "Lista nera", Icons.Filled.Lock),
-    AppTab("Bianca", "Lista bianca", Icons.Filled.Star),
-    AppTab("Opzioni", "Impostazioni", Icons.Filled.Settings)
-)
+private fun tabIcon(tab: MainTab): ImageVector = when (tab) {
+    MainTab.HOME -> Icons.Filled.Home
+    MainTab.ACTIVITY -> Icons.Filled.Call
+    MainTab.LISTS -> Icons.Filled.Lock
+    MainTab.STATS -> Icons.Filled.Star
+    MainTab.SETTINGS -> Icons.Filled.Settings
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainScreen() {
+private fun MainScreen(openSection: androidx.compose.runtime.MutableState<Int>) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
+    val mainViewModel: MainViewModel = viewModel()
+    val tab by mainViewModel.tab.collectAsState()
+    val refresh by mainViewModel.refresh.collectAsState()
+    val onChanged: () -> Unit = { mainViewModel.notifyChanged() }
+
     var showWizard by rememberSaveable { mutableStateOf(!prefs.wizardDone) }
     if (showWizard) {
         SetupWizard(onFinish = { showWizard = false })
         return
     }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var refresh by remember { mutableIntStateOf(0) }
-    val onChanged: () -> Unit = { refresh++ }
+    var settingsSection by rememberSaveable { mutableStateOf<Int?>(null) }
+    var showStatus by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(openSection.value) {
+        val sec = openSection.value
+        if (sec >= 0) {
+            mainViewModel.selectTab(MainTab.SETTINGS)
+            settingsSection = sec
+            openSection.value = -1
+        }
+    }
 
     Scaffold(
         modifier = Modifier.imePadding(),
@@ -112,7 +162,7 @@ private fun MainScreen() {
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            appTabs[tab].title,
+                            stringResource(tab.titleRes),
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp
                         )
@@ -134,14 +184,24 @@ private fun MainScreen() {
                     containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp
                 ) {
-                    for (i in appTabs.indices) {
-                        val item = appTabs[i]
+                    for (item in MainTab.values()) {
                         NavigationBarItem(
-                            selected = tab == i,
-                            onClick = { tab = i },
-                            icon = { Icon(item.icon, contentDescription = item.title) },
+                            selected = tab == item,
+                            onClick = {
+                                showStatus = false
+                                if (item == MainTab.SETTINGS && tab != MainTab.SETTINGS) {
+                                    settingsSection = null
+                                }
+                                mainViewModel.selectTab(item)
+                            },
+                            icon = { Icon(tabIcon(item), contentDescription = stringResource(item.labelRes)) },
                             label = {
-                                Text(item.label, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                Text(
+                                    stringResource(item.labelRes),
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             },
                             colors = NavigationBarItemDefaults.colors(
                                 indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
@@ -158,14 +218,45 @@ private fun MainScreen() {
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> CallsScreen(refresh, onChanged)
-                1 -> StatusScreen(refresh, onChanged)
-                2 -> ListScreen("black", refresh, onChanged)
-                3 -> ListScreen("white", refresh, onChanged)
-                else -> SettingsScreen(refresh, onChanged, onOpenWizard = {
-                    prefs.wizardDone = false
-                    showWizard = true
-                })
+                MainTab.HOME -> {
+                    if (showStatus) {
+                        Column(Modifier.fillMaxSize()) {
+                            OutlinedButton(
+                                onClick = { showStatus = false },
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) { Text("← " + stringResource(R.string.home_title)) }
+                            StatusScreen(refresh, onChanged)
+                        }
+                    } else {
+                        HomeScreen(
+                            refresh = refresh,
+                            onOpenActivity = { mainViewModel.selectTab(MainTab.ACTIVITY) },
+                            onOpenStatus = { showStatus = true },
+                            onChanged = onChanged
+                        )
+                    }
+                }
+                MainTab.ACTIVITY -> CallsScreen(refresh, onChanged)
+                MainTab.LISTS -> ListsScreen(refresh, onChanged)
+                MainTab.STATS -> StatsScreen(refresh)
+                MainTab.SETTINGS -> {
+                    val section = settingsSection
+                    if (section == null) {
+                        SettingsHubScreen(onOpen = { settingsSection = it })
+                    } else {
+                        SettingsScreen(
+                            refresh = refresh,
+                            onChanged = onChanged,
+                            onOpenWizard = {
+                                prefs.wizardDone = false
+                                showWizard = true
+                            },
+                            initialSection = section,
+                            onBack = { settingsSection = null }
+                        )
+                    }
+                }
             }
         }
     }
