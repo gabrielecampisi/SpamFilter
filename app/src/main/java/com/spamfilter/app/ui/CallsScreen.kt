@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -160,6 +161,8 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
             ?.key
     }
 
+    var dismissedSuggestions by remember { mutableStateOf(prefs.dismissedSuggestions) }
+
     val visible = remember(calls, query, outcomeFilter, period, unknownOnly, unknownNumbers) {
         val since = if (days == 0) 0L else System.currentTimeMillis() - days * 24L * 3600_000L
         val q = query.trim()
@@ -255,7 +258,7 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
                 )
             }
         }
-        if (!suggestionPrefix.isNullOrBlank()) {
+        if (!suggestionPrefix.isNullOrBlank() && suggestionPrefix !in dismissedSuggestions) {
             item {
                 AppCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -266,6 +269,13 @@ fun CallsScreen(refresh: Int, onChanged: () -> Unit) {
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        IconButton(onClick = {
+                            val updated = dismissedSuggestions + suggestionPrefix
+                            dismissedSuggestions = updated
+                            prefs.dismissedSuggestions = updated
+                        }) {
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.ui_chiudi))
                         }
                         Button(onClick = {
                             scope.launch {

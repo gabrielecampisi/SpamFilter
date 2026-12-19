@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2 — 2026-12-19
+- Download: la barra di avanzamento sparisce quando un file è completato.
+- Chiamate: il suggerimento sul prefisso si può chiudere e resta chiuso.
+
 ## 1.1 — 2026-12-19 — revisione fasi 1–10
 
 ### Fase 1 — Bug critici

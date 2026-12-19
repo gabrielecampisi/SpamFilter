@@ -50,6 +50,10 @@ class Prefs(context: Context, private val temporarySecrets: Map<String, String> 
         get() = sp.getBoolean("wizard_done", false)
         set(v) = sp.edit().putBoolean("wizard_done", v).apply()
 
+    var dismissedSuggestions: Set<String>
+        get() = sp.getStringSet("dismissed_suggestions", emptySet())?.toSet() ?: emptySet()
+        set(v) = sp.edit().putStringSet("dismissed_suggestions", v.toSet()).apply()
+
     var wildcards: Boolean
         get() = sp.getBoolean("wildcards", true)
         set(v) = sp.edit().putBoolean("wildcards", v).apply()

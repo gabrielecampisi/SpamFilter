@@ -35,7 +35,6 @@ fun DownloadProgressPanel(onlyArchives: Boolean = false) {
                         else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                     DownloadPhase.VERIFYING -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    DownloadPhase.COMPLETE -> LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
                     else -> Unit
                 }
                 if (item.bytes > 0) Text(
